@@ -1,0 +1,112 @@
+import type { Account, Budget, Category, Rec, Tx } from './types'
+import { norm } from './util'
+
+export interface View {
+  accounts: Account[]
+  categories: Category[]
+  txs: Tx[] // mới nhất trước
+  budgets: Budget[]
+  acc: Map<string, Account>
+  cat: Map<string, Category>
+  balances: Map<string, number>
+}
+export const stamp = (t: { date: string; time: string }) => t.date + ' ' + t.time
+
+/** Ảnh hưởng của một giao dịch lên số dư một tài khoản. */
+export function delta(tx: Tx, accountId: string): number {
+  if (tx.type === 'ck') return (tx.toAccountId === accountId ? tx.amount : 0) - (tx.accountId === accountId ? tx.amount : 0)
+  if (tx.accountId !== accountId) return 0
+  return tx.type === 'thu' ? tx.amount : -tx.amount
+}
+
+export function buildView(recs: Iterable<Rec>): View {
+  const v: View = { accounts: [], categories: [], txs: [], budgets: [], acc: new Map(), cat: new Map(), balances: new Map() }
+  for (const r of recs) {
+    if (r.deleted) continue
+    if (r.t === 'acc') { v.accounts.push(r); v.acc.set(r.id, r) }
+    else if (r.t === 'cat') { v.categories.push(r); v.cat.set(r.id, r) }
+    else if (r.t === 'tx') v.txs.push(r)
+    else v.budgets.push(r)
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'vi')
+  v.accounts.sort(byName)
+  v.categories.sort(byName)
+  v.txs.sort((a, b) => { const x = stamp(a), y = stamp(b); return x < y ? 1 : x > y ? -1 : a.id < b.id ? 1 : -1 })
+  for (const a of v.accounts) v.balances.set(a.id, a.initial)
+  const add = (id: string | undefined, n: number) => { if (id && v.balances.has(id)) v.balances.set(id, v.balances.get(id)! + n) }
+  for (const t of v.txs) {
+    if (t.type === 'ck') { add(t.accountId, -t.amount); add(t.toAccountId, t.amount) }
+    else add(t.accountId, t.type === 'thu' ? t.amount : -t.amount)
+  }
+  return v
+}
+
+/** Giao dịch có được cộng vào tổng thu/chi của báo cáo không. */
+export function counted(v: View, t: Tx): t is Tx & { type: 'thu' | 'chi' } {
+  if (t.type === 'ck') return false
+  const c = t.categoryId ? v.cat.get(t.categoryId) : undefined
+  return !(c?.excluded || (c?.parentId && v.cat.get(c.parentId)?.excluded))
+}
+
+export function totals(v: View, txs: Tx[]) {
+  let thu = 0, chi = 0
+  for (const t of txs) if (counted(v, t)) t.type === 'thu' ? (thu += t.amount) : (chi += t.amount)
+  return { thu, chi }
+}
+
+export function catName(v: View, id?: string): string {
+  const c = id ? v.cat.get(id) : undefined
+  if (!c) return 'Chưa phân loại'
+  const p = c.parentId ? v.cat.get(c.parentId) : undefined
+  return p ? `${p.name} › ${c.name}` : c.name
+}
+
+export interface Group { key: string; name: string; thu: number; chi: number; n: number; children?: Group[] }
+export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event' | 'month'): Group[] {
+  const m = new Map<string, Group & { sub: Map<string, Group> }>()
+  for (const t of txs) {
+    if (!counted(v, t)) continue
+    let key: string, name: string, sub: Category | undefined
+    if (by === 'cat') {
+      const c = t.categoryId ? v.cat.get(t.categoryId) : undefined
+      const p = c?.parentId ? v.cat.get(c.parentId) : undefined
+      key = t.type + (p ?? c)?.id; name = (p ?? c)?.name ?? 'Chưa phân loại'
+      if (p) sub = c
+    } else if (by === 'acc') { key = t.accountId; name = v.acc.get(key)?.name ?? '?' }
+    else if (by === 'month') { key = t.date.slice(0, 7); name = key.slice(5) + '/' + key.slice(0, 4) }
+    else { const s = t[by]; if (!s) continue; key = norm(s); name = s }
+    let g = m.get(key)
+    if (!g) m.set(key, (g = { key, name, thu: 0, chi: 0, n: 0, sub: new Map() }))
+    g[t.type] += t.amount; g.n++
+    if (sub) {
+      let s = g.sub.get(sub.id)
+      if (!s) g.sub.set(sub.id, (s = { key: sub.id, name: sub.name, thu: 0, chi: 0, n: 0 }))
+      s[t.type] += t.amount; s.n++
+    }
+  }
+  const size = (a: Group, b: Group) => b.thu + b.chi - (a.thu + a.chi)
+  const out = [...m.values()].map(({ sub, ...g }): Group => ({ ...g, children: [...sub.values()].sort(size) }))
+  return by === 'month' ? out.sort((a, b) => (a.key < b.key ? -1 : 1)) : out.sort(size)
+}
+
+/** Công nợ theo người, dựa trên 4 hạng mục Cho vay / Thu nợ / Đi vay / Trả nợ. */
+export function debts(v: View) {
+  const m = new Map<string, { name: string; lent: number; borrowed: number }>()
+  for (const t of v.txs) {
+    if (t.type === 'ck') continue
+    const c = t.categoryId ? v.cat.get(t.categoryId) : undefined
+    if (!c) continue
+    const root = c.parentId ? v.cat.get(c.parentId) ?? c : c
+    const names = [norm(c.name), norm(root.name)]
+    const has = (s: string) => names.includes(s)
+    const name = t.payee || '(Không ghi tên)'
+    const d = m.get(norm(name)) ?? { name, lent: 0, borrowed: 0 }
+    if (has('cho vay')) d.lent += t.amount
+    else if (has('thu no')) d.lent -= t.amount
+    else if (has('di vay')) d.borrowed += t.amount
+    else if (has('tra no')) d.borrowed -= t.amount
+    else continue
+    m.set(norm(name), d)
+  }
+  return [...m.values()].filter((d) => d.lent || d.borrowed)
+}

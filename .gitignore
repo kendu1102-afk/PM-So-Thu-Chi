@@ -1,0 +1,8 @@
+node_modules
+dist
+*.log
+# Không bao giờ đưa dữ liệu thu chi thật lên repo công khai
+*.xlsx
+*.xls
+*.csv
+sao-luu*.json

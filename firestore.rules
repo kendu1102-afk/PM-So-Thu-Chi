@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Mỗi tài khoản Google chỉ đọc/ghi được sổ của chính mình.
+    match /users/{uid}/records/{id} {
+      function mine() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        return request.resource.data.keys().hasOnly(['j', 'u', 's'])
+          && request.resource.data.j is string && request.resource.data.j.size() < 20000
+          && request.resource.data.u is number
+          && request.resource.data.s == request.time;
+      }
+      allow read: if mine();
+      allow create: if mine() && valid();
+      // Bản cũ không được đè bản mới hơn; xoá là đánh dấu, không xoá hẳn.
+      allow update: if mine() && valid() && request.resource.data.u >= resource.data.u;
+    }
+  }
+}
