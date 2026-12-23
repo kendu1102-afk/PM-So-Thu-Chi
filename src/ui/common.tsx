@@ -103,6 +103,6 @@ export function download(data: BlobPart, name: string, type: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
-export const KINDS = { cash: ['Tiền mặt', '💵'], bank: ['Ngân hàng', '🏦'], credit: ['Thẻ tín dụng', '💳'], ewallet: ['Ví điện tử', '📱'], project: ['Công trình', '🏗️'], other: ['Khác', '👛'] } as const
+export const KINDS = { cash: ['Tiền mặt', '💵'], bank: ['Ngân hàng', '🏦'], credit: ['Thẻ tín dụng', '💳'], ewallet: ['Ví điện tử', '📱'], project: ['Công trình', '🏗️'], saving: ['Sổ tiết kiệm', '🐷'], other: ['Khác', '👛'] } as const
 export const has = (s: string | undefined, q: string) => norm(s).includes(q)
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>

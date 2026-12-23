@@ -38,6 +38,14 @@ const p2 = (n: number) => String(n).padStart(2, '0')
 export const today = (d = new Date()) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
 export const nowTime = (d = new Date()) => `${p2(d.getHours())}:${p2(d.getMinutes())}`
 export const viDate = (s: string) => s.split('-').reverse().join('/')
+const utc = (s: string) => Date.parse(s + 'T00:00:00Z')
+export const addDays = (s: string, n: number) => new Date(utc(s) + n * 864e5).toISOString().slice(0, 10)
+export const daysBetween = (a: string, b: string) => Math.round((utc(b) - utc(a)) / 864e5)
+/** Cộng tháng, giữ ngày; ngày 31 rơi vào tháng ngắn thì lấy ngày cuối tháng. */
+export function addMonths(s: string, n: number): string {
+  const ym = shiftMonth(s.slice(0, 7), n), [y, m] = ym.split('-').map(Number)
+  return `${ym}-${p2(Math.min(+s.slice(8), new Date(Date.UTC(y, m, 0)).getUTCDate()))}`
+}
 export function shiftMonth(ym: string, by: number): string {
   const [y, m] = ym.split('-').map(Number)
   const k = y * 12 + (m - 1) + by

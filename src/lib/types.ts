@@ -8,9 +8,11 @@ interface Base {
 export interface Account extends Base {
   t: 'acc'
   name: string
-  kind: 'cash' | 'bank' | 'credit' | 'ewallet' | 'project' | 'other'
+  kind: 'cash' | 'bank' | 'credit' | 'ewallet' | 'project' | 'saving' | 'other'
   initial: number
   archived?: boolean
+  /** Chỉ có ở sổ tiết kiệm (kind = 'saving'); tiền gốc chính là số dư tài khoản. */
+  sav?: { rate: number; months: number; start: string }
 }
 export interface Category extends Base {
   t: 'cat'
@@ -40,4 +42,33 @@ export interface Budget extends Base {
   categoryId: string
   amount: number
 }
-export type Rec = Account | Category | Tx | Budget
+/** Thu chi lặp lại. Mỗi kỳ có mã giao dịch tính từ mã quy tắc và ngày, nên nhiều máy cùng ghi vẫn chỉ ra một. */
+export interface Rule extends Base {
+  t: 'rule'
+  type: Tx['type']
+  amount: number
+  accountId: string
+  toAccountId?: string
+  categoryId?: string
+  payee?: string
+  event?: string
+  note?: string
+  time: string
+  freq: 'day' | 'week' | 'month' | 'year'
+  every: number
+  start: string
+  end?: string
+  /** Không ghi các kỳ trước ngày này: đặt khi đổi lịch hoặc chạy lại sau khi tạm dừng. */
+  activeFrom: string
+  /** true: tự ghi khi đến ngày; false: chỉ nhắc, chờ người dùng bấm. */
+  auto: boolean
+  paused?: boolean
+}
+/** Hạn trả của một người theo một chiều nợ; số tiền còn nợ luôn tính từ giao dịch. */
+export interface Due extends Base {
+  t: 'due'
+  kind: 'lent' | 'borrowed'
+  payee: string
+  date: string
+}
+export type Rec = Account | Category | Tx | Budget | Rule | Due

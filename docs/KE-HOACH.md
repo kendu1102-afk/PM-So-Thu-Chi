@@ -9,12 +9,13 @@
 | Đối chiếu | Tổng thu/chi đầu file, số dư chạy từng dòng, STT bị nhảy, số dư app so với số dư file |
 | Báo cáo | Tháng, hạng mục, tài khoản, người nhận, công trình/sự kiện, vay nợ |
 | Đồng bộ | Đăng nhập Google, Firestore, dùng được khi mất mạng |
+| Định kỳ, vay nợ, tiết kiệm | Tự ghi hoặc nhắc khoản lặp lại; hạn trả nợ; sổ tiết kiệm, tất toán, gửi tiếp |
 | An toàn dữ liệu | Xuất Excel, sao lưu và khôi phục |
 
 ## Giai đoạn 2: đề xuất
 
 - Ảnh hoá đơn đính kèm giao dịch
-- Giao dịch lặp lại (lương, tiền thuê)
+- Ghi chép mẫu, thẻ tín dụng, báo cáo quý, xuất PDF
 - Dùng chung sổ cho nhiều người trong đội
 - Báo cáo riêng từng công trình để in hoặc giải trình
 
@@ -26,6 +27,9 @@
 - **Bản sửa sau cùng thắng** khi hai máy cùng sửa một giao dịch. Thứ tự dựa vào đồng hồ của từng máy.
 - **Xoá là đánh dấu.** Máy khác biết để xoá theo, và nhập lại Excel không làm sống lại.
 - **"Chuyển khoản" và "Điều chỉnh số dư" không cộng vào tổng thu chi**, vẫn tính vào số dư. Đổi được ở từng hạng mục.
+- **Khoản định kỳ ghi khi mở app**, không có máy chủ chạy nền. Mã giao dịch tính từ quy tắc và ngày nên nhiều máy không ghi trùng. Khi đã đăng nhập, app chờ đồng bộ xong mới tự ghi.
+- **Sổ tiết kiệm là một tài khoản.** Gửi và tất toán là chuyển khoản nên tổng số dư không đổi; chỉ tiền lãi là thu nhập. Lãi thực nhận do người dùng nhập theo ngân hàng.
+- **Hạn trả nợ đặt theo người**, số còn nợ luôn tính từ giao dịch. Mỗi người có một hạn cho mỗi chiều nợ.
 
 ## Cấu trúc file MISA (đọc từ file xuất thật)
 

@@ -1,4 +1,4 @@
-import type { Account, Budget, Category, Rec, Tx } from './types'
+import type { Account, Budget, Category, Due, Rec, Rule, Tx } from './types'
 import { norm } from './util'
 
 export interface View {
@@ -6,6 +6,8 @@ export interface View {
   categories: Category[]
   txs: Tx[] // mới nhất trước
   budgets: Budget[]
+  rules: Rule[]
+  dues: Map<string, Due>
   acc: Map<string, Account>
   cat: Map<string, Category>
   balances: Map<string, number>
@@ -20,13 +22,15 @@ export function delta(tx: Tx, accountId: string): number {
 }
 
 export function buildView(recs: Iterable<Rec>): View {
-  const v: View = { accounts: [], categories: [], txs: [], budgets: [], acc: new Map(), cat: new Map(), balances: new Map() }
+  const v: View = { accounts: [], categories: [], txs: [], budgets: [], rules: [], dues: new Map(), acc: new Map(), cat: new Map(), balances: new Map() }
   for (const r of recs) {
     if (r.deleted) continue
     if (r.t === 'acc') { v.accounts.push(r); v.acc.set(r.id, r) }
     else if (r.t === 'cat') { v.categories.push(r); v.cat.set(r.id, r) }
     else if (r.t === 'tx') v.txs.push(r)
-    else v.budgets.push(r)
+    else if (r.t === 'bud') v.budgets.push(r)
+    else if (r.t === 'rule') v.rules.push(r)
+    else if (r.t === 'due') v.dues.set(r.id, r)
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'vi')
   v.accounts.sort(byName)
@@ -89,9 +93,10 @@ export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event
   return by === 'month' ? out.sort((a, b) => (a.key < b.key ? -1 : 1)) : out.sort(size)
 }
 
+export interface Debt { key: string; name: string; payee?: string; lent: number; borrowed: number; txs: Tx[] }
 /** Công nợ theo người, dựa trên 4 hạng mục Cho vay / Thu nợ / Đi vay / Trả nợ. */
-export function debts(v: View) {
-  const m = new Map<string, { name: string; lent: number; borrowed: number }>()
+export function debts(v: View): Debt[] {
+  const m = new Map<string, Debt>()
   for (const t of v.txs) {
     if (t.type === 'ck') continue
     const c = t.categoryId ? v.cat.get(t.categoryId) : undefined
@@ -100,12 +105,13 @@ export function debts(v: View) {
     const names = [norm(c.name), norm(root.name)]
     const has = (s: string) => names.includes(s)
     const name = t.payee || '(Không ghi tên)'
-    const d = m.get(norm(name)) ?? { name, lent: 0, borrowed: 0 }
+    const d = m.get(norm(name)) ?? { key: norm(name), name, payee: t.payee, lent: 0, borrowed: 0, txs: [] }
     if (has('cho vay')) d.lent += t.amount
     else if (has('thu no')) d.lent -= t.amount
     else if (has('di vay')) d.borrowed += t.amount
     else if (has('tra no')) d.borrowed -= t.amount
     else continue
+    d.txs.push(t)
     m.set(norm(name), d)
   }
   return [...m.values()].filter((d) => d.lent || d.borrowed)

@@ -1,11 +1,12 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { catName, counted, debts, delta, groupBy, totals, type Group, type View } from '../lib/calc'
+import { catName, counted, delta, groupBy, totals, type Group, type View } from '../lib/calc'
 import { iconOf } from '../lib/defaults'
 import { remove, save } from '../lib/store'
 import type { Account, Budget, Category, Tx } from '../lib/types'
 import { categoryIdFor, money, newId, norm, nowTime, shiftMonth, today, viDate } from '../lib/util'
 import { ThuChiChart, RankBars } from './Chart'
 import { attempt, catTree, CatSelect, Dialog, Empty, has, inPeriod, KINDS, MoneyInput, monthPeriod, PeriodPicker, toast, yearPeriod, type Period } from './common'
+import { Alerts } from './Plans'
 import type { Draft } from './TxForm'
 
 export interface P { v: View; edit: (d: Draft) => void; go: (page: string) => void }
@@ -45,6 +46,7 @@ export function Home({ v, edit, go }: P) {
       <section className="hero"><span>Tổng số dư {open.length} tài khoản</span><strong className={total < 0 ? 'neg' : ''}>{money(total)} đ</strong></section>
       {!v.txs.length && <Empty><h2>Sổ đang trống</h2><p>Nhập file Excel đã xuất từ Sổ Thu Chi MISA, hoặc ghi giao dịch đầu tiên.</p>
         <div className="row"><button className="primary" onClick={() => go('nhap')}>Nhập file Excel</button><button onClick={() => edit({})}>Ghi giao dịch</button></div></Empty>}
+      <Alerts v={v} edit={edit} go={go} />
       <h2>Tháng này</h2>
       <div className="tiles"><Tile name="Thu" n={data.sum.thu} cls="k-thu" /><Tile name="Chi" n={data.sum.chi} cls="k-chi" /><Tile name="Chênh lệch" n={data.sum.thu - data.sum.chi} /></div>
       <Budgets v={v} go={go} />
@@ -86,14 +88,13 @@ export function Ledger({ v, edit, preset }: P & { preset?: string }) {
   )
 }
 
-const VIEWS = { month: 'Theo tháng', cat: 'Hạng mục', acc: 'Tài khoản', payee: 'Người nhận/nộp', event: 'Công trình/Sự kiện', debt: 'Vay nợ' } as const
+const VIEWS = { month: 'Theo tháng', cat: 'Hạng mục', acc: 'Tài khoản', payee: 'Người nhận/nộp', event: 'Công trình/Sự kiện' } as const
 export function Reports({ v }: P) {
   const [p, setP] = useState<Period>(() => yearPeriod(+(v.txs[0]?.date ?? today()).slice(0, 4)))
   const [acc, setAcc] = useState(''), [by, setBy] = useState<keyof typeof VIEWS>('month')
   const txs = useMemo(() => v.txs.filter((t) => inPeriod(p, t.date) && (!acc || t.accountId === acc)), [v, p, acc])
   const sum = totals(v, txs)
   const data = useMemo(() => {
-    if (by === 'debt') return []
     const g = groupBy(v, txs, by)
     if (by !== 'month' || !g.length) return g
     const m = new Map(g.map((x) => [x.key, x])), out: Group[] = []
@@ -102,16 +103,12 @@ export function Reports({ v }: P) {
     return out
   }, [v, txs, by, p])
   const skipped = txs.filter((t) => t.type !== 'ck' && !counted(v, t)).length
-  const owe = by === 'debt' ? debts(v) : []
   return (
     <>
       <div className="filters"><PeriodPicker value={p} onChange={setP} />
         <select aria-label="Tài khoản" value={acc} onChange={(e) => setAcc(e.target.value)}><option value="">Mọi tài khoản</option>{v.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
       <div className="tabs" role="group" aria-label="Loại báo cáo">{Object.entries(VIEWS).map(([k, n]) => <button key={k} aria-pressed={by === k} onClick={() => setBy(k as typeof by)}>{n}</button>)}</div>
-      {by === 'debt' ? <section className="card"><h2>Công nợ tính đến nay</h2>
-        <p className="muted">Tính từ các hạng mục Cho vay, Thu nợ, Đi vay, Trả nợ của mọi tài khoản. Nhớ ghi tên người ở ô “Chi cho ai / Thu từ ai”.</p>
-        {owe.length ? <Table heads={['Tên', 'Họ còn nợ mình', 'Mình còn nợ họ']} rows={owe.map((d) => [d.name, d.lent, d.borrowed])} /> : <Empty><p>Chưa có khoản vay nợ nào.</p></Empty>}</section>
-      : <>
+      <>
         <div className="tiles"><Tile name="Thu" n={sum.thu} cls="k-thu" /><Tile name="Chi" n={sum.chi} cls="k-chi" /><Tile name="Chênh lệch" n={sum.thu - sum.chi} /></div>
         {skipped > 0 && <p className="muted">Không tính {skipped} giao dịch chuyển khoản nội bộ hoặc điều chỉnh số dư.</p>}
         {!data.length ? <Empty><p>Kỳ này không có số liệu.</p></Empty> : by === 'month'
@@ -119,7 +116,7 @@ export function Reports({ v }: P) {
           : <div className="cols"><section className="card"><h2>Chi</h2><RankBars data={data} k="chi" icon={by === 'cat' ? iconOf : undefined} /></section>
             <section className="card"><h2>Thu</h2><RankBars data={data} k="thu" icon={by === 'cat' ? iconOf : undefined} /></section></div>}
         {!!data.length && by !== 'cat' && <section className="card"><Table heads={[VIEWS[by], 'Thu', 'Chi', 'Chênh lệch']} rows={[...data.map((d) => [d.name, d.thu, d.chi, d.thu - d.chi]), ['Cộng', data.reduce((n, d) => n + d.thu, 0), data.reduce((n, d) => n + d.chi, 0), data.reduce((n, d) => n + d.thu - d.chi, 0)]]} foot /></section>}
-      </>}
+      </>
     </>
   )
 }
@@ -153,7 +150,7 @@ function AccForm({ v, a, count, onClose }: { v: View; a: Partial<Account>; count
     const name = x.name?.trim()
     if (!name) return setErr('Chưa nhập tên tài khoản.')
     if (v.accounts.some((o) => o.id !== a.id && norm(o.name) === norm(name))) return setErr('Đã có tài khoản tên này.')
-    if (await attempt(save({ t: 'acc', id: a.id ?? newId('a'), name, kind: x.kind!, initial: x.initial ?? 0, archived: x.archived || undefined }), 'Đã lưu tài khoản.')) onClose()
+    if (await attempt(save({ ...(a.id ? v.acc.get(a.id) : {}), t: 'acc', id: a.id ?? newId('a'), name, kind: x.kind!, initial: x.initial ?? 0, archived: x.archived || undefined }), 'Đã lưu tài khoản.')) onClose()
   }
   const del = async () => {
     const old = v.acc.get(a.id!)!
@@ -164,7 +161,7 @@ function AccForm({ v, a, count, onClose }: { v: View; a: Partial<Account>; count
   return (
     <Dialog title={a.id ? 'Sửa tài khoản' : 'Thêm tài khoản'} onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <label>Tên tài khoản<input autoFocus value={x.name ?? ''} maxLength={100} onChange={(e) => set({ ...x, name: e.target.value })} /></label>
-      <label>Loại<select value={x.kind} onChange={(e) => set({ ...x, kind: e.target.value as Account['kind'] })}>{Object.entries(KINDS).map(([k, [n, i]]) => <option key={k} value={k}>{i} {n}</option>)}</select></label>
+      <label>Loại<select value={x.kind} onChange={(e) => set({ ...x, kind: e.target.value as Account['kind'] })}>{Object.entries(KINDS).filter(([k]) => k !== 'saving' || a.kind === 'saving').map(([k, [n, i]]) => <option key={k} value={k}>{i} {n}</option>)}</select></label>
       <label>Số dư ban đầu<MoneyInput signed value={x.initial ?? 0} onChange={(initial) => set({ ...x, initial })} /></label>
       {a.id && <label className="check"><input type="checkbox" checked={!!x.archived} onChange={(e) => set({ ...x, archived: e.target.checked })} />Ngừng dùng (ẩn khỏi tổng số dư, giữ nguyên giao dịch)</label>}
       {err && <p className="err" role="alert">{err}</p>}

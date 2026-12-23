@@ -170,6 +170,6 @@ describe('báo cáo', () => {
     const acc = (v.accounts[0] as Account).id
     const t = (id: string, c: string, type: 'thu' | 'chi', amount: number): Tx => ({ t: 'tx', id, type, date: '2025-01-01', time: '00:00', amount, accountId: acc, categoryId: cat(c), payee: 'Anh Ba', updatedAt: 1 })
     expect(debts(buildView([...recs, t('1', 'Cho vay', 'chi', 500), t('2', 'Thu nợ', 'thu', 200), t('3', 'Đi vay', 'thu', 90)])))
-      .toEqual([{ name: 'Anh Ba', lent: 300, borrowed: 90 }])
+      .toMatchObject([{ name: 'Anh Ba', lent: 300, borrowed: 90 }])
   })
 })

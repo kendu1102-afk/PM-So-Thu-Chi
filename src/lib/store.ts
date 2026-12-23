@@ -65,6 +65,8 @@ export async function merge(list: Rec[], fromCloud: boolean) {
   return win.length
 }
 
+/** Mã đã tồn tại, kể cả bản ghi đã xoá. */
+export const known = (id: string) => recs.has(id)
 export const all = () => recs.values()
 export const dirtyRecs = () => [...dirty].map((id) => recs.get(id)!).filter(Boolean)
 /** Bỏ đánh dấu "chưa đồng bộ", trừ bản ghi vừa bị sửa tiếp trong lúc đang gửi. */

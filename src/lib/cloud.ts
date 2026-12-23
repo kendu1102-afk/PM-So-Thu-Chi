@@ -5,6 +5,8 @@ import type { Status } from './sync'
 
 export interface Cloud {
   configured: boolean
+  /** Đã biết chắc có ai đăng nhập hay không. */
+  authReady?: boolean
   user?: { uid: string; email: string }
   /** Máy đang giữ sổ của một tài khoản Google khác: dừng lại hỏi, không trộn hai sổ. */
   conflict?: boolean
@@ -39,8 +41,8 @@ export async function initCloud() {
     const { auth, a } = await sdk()
     auth.onAuthStateChanged(a, async (u) => {
       stop?.(); stop = undefined
-      if (!u) return set({ user: undefined, status: undefined, msg: undefined, conflict: false })
-      set({ user: { uid: u.uid, email: u.email ?? '' } })
+      if (!u) return set({ authReady: true, user: undefined, status: undefined, msg: undefined, conflict: false })
+      set({ authReady: true, user: { uid: u.uid, email: u.email ?? '' } })
       const owner = await store.getMeta<string>('owner')
       if (owner && owner !== u.uid) set({ conflict: true })
       else await begin(u.uid)
