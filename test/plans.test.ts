@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildView, debts, groupBy, statement } from '../src/lib/calc'
+import { buildView, debts, finance, frequentCats, groupBy, spentUntil, statement, totals } from '../src/lib/calc'
 import { defaults } from '../src/lib/defaults'
 import { cardInfo, dueRules, interest, nextDate, occurrences, ruleTx, savingInfo } from '../src/lib/plans'
 import type { Rec, Rule, Tx } from '../src/lib/types'
@@ -54,4 +54,32 @@ it('bảng đối chiếu: đầu kỳ + thu - chi = cuối kỳ, có và không
   expect(all.rows).toHaveLength(1)
   expect(statement(v, '0000-01-01', '9999-12-31', 'A').closing).toBe(v.balances.get('A'))
   expect(groupBy(v, v.txs, 'quarter').map((g) => [g.name, g.thu, g.chi])).toEqual([['Quý 1/2026', 500, 0], ['Quý 2/2026', 0, 200], ['Quý 3/2026', 0, 1]])
+})
+
+it('giao dịch đánh dấu không tính vào báo cáo vẫn trừ số dư; hạng mục hay dùng và chi cùng kỳ', () => {
+  const recs: Rec[] = [
+    { t: 'acc', id: 'a', name: 'A', kind: 'cash', initial: 0, updatedAt: 1 },
+    { t: 'cat', id: 'c1', name: 'Ăn', type: 'chi', updatedAt: 1 },
+    { t: 'cat', id: 'c2', name: 'Xe', type: 'chi', updatedAt: 1 },
+    ...(['c1', 'c2', 'c2'].map((c, i): Rec => ({ t: 'tx', id: 't' + i, type: 'chi', date: `2026-03-0${i + 1}`, time: '08:00', amount: 100, accountId: 'a', categoryId: c, excluded: i === 2, updatedAt: 1 }))),
+  ]
+  const v = buildView(recs)
+  expect(v.balances.get('a')).toBe(-300)
+  expect(totals(v, v.txs).chi).toBe(200)
+  expect(spentUntil(v, '2026-03', '01')).toBe(100)
+  expect(frequentCats(v, 'chi', '2026-01-01').map((c) => c.id)).toEqual(['c2', 'c1'])
+})
+
+it('tài chính cộng như MISA: tài khoản ngừng dùng chỉ nằm trong tổng, nợ ròng trừ khỏi số dư khả dụng', () => {
+  const v = buildView([
+    ...defaults(),
+    { t: 'acc', id: 'a', name: 'A', kind: 'cash', initial: 100, updatedAt: 1 },
+    { t: 'acc', id: 'b', name: 'B', kind: 'cash', initial: -900, archived: true, updatedAt: 1 },
+    ...([['Cho vay', 'chi', 30], ['Đi vay', 'thu', 50]] as const).map(([n, type, amount], i): Rec => ({ t: 'tx', id: 'v' + i, type, date: '2026-03-01', time: '08:00', amount, accountId: 'a', payee: 'P' + i,
+      categoryId: defaults().find((c) => c.t === 'cat' && c.type === type && c.name === n)!.id, updatedAt: 1 })),
+  ])
+  const f = finance(v)
+  expect([f.spend, f.all, f.own, f.owe]).toEqual([120, -780, -750, 50])
+  expect(f.net).toBe(f.all - 20)
+  expect(f.avail).toBe(f.spend - 20)
 })

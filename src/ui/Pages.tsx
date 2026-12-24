@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { catName, counted, debts, delta, groupBy, quarterOf, totals, type Group, type View } from '../lib/calc'
+import { catName, counted, delta, finance, groupBy, quarterOf, spentUntil, totals, type Group, type View } from '../lib/calc'
 import { iconOf } from '../lib/defaults'
 import { useCloud } from '../lib/cloud'
 import { adjustment, cardInfo } from '../lib/plans'
@@ -41,39 +41,109 @@ const spanOf = (k: keyof typeof SPANS): Period => {
   if (k === 'week') { const a = addDays(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7)); return { mode: 'range', from: a, to: addDays(a, 6) } }
   return k === 'month' ? monthPeriod() : k === 'quarter' ? quarterPeriod(d.slice(0, 7)) : yearPeriod(+d.slice(0, 4))
 }
-const HIDE = 'stc-hide-balance', SPAN = 'stc-home-span'
+const HIDE = 'stc-hide-balance', SPAN = 'stc-home-span', FAV = 'stc-fav', HEAD = 'stc-home-balance'
+
+/** Mọi tính năng, xếp nhóm như trang "Tất cả tính năng" của MISA. */
+export const FEATURES: [string, [string, string, IconName][]][] = [
+  ['Tài khoản', [['taikhoan', 'Tài khoản chi tiêu', 'wallet'], ['tietkiem', 'Quản lý sổ tiết kiệm', 'save']]],
+  ['Ghi chép nhanh', [['mau', 'Ghi chép mẫu', 'tpl'], ['nhap', 'Nhập từ Excel', 'excel'], ['so', 'Lịch sử ghi chép', 'history'], ['dinhky', 'Ghi chép định kỳ', 'repeat']]],
+  ['Báo cáo', [['baocao', 'Tài chính hiện tại', 'chart'], ['baocao/thang', 'Báo cáo thu chi', 'pie'], ['baocao/chi', 'Phân tích chi tiêu', 'spend'], ['baocao/thu', 'Phân tích thu', 'income'], ['baocao/doituong', 'Đối tượng thu/chi', 'user'], ['baocao/sukien', 'Chuyến đi, sự kiện', 'trip'], ['baocao/taikhoan', 'Thu chi theo tài khoản', 'wallet']]],
+  ['Kế hoạch và kiểm soát', [['hanmuc', 'Hạn mức chi', 'target'], ['hangmuc', 'Hạng mục thu/chi', 'list'], ['vayno', 'Theo dõi vay nợ', 'debt']]],
+  ['Cài đặt', [['caidat', 'Đồng bộ và dữ liệu', 'sync']]],
+]
+const FLAT = FEATURES.flatMap(([, x]) => x)
+const TileLink = ([k, n, i]: [string, string, IconName]) => <a key={k} href={'#' + k}><Icon n={i} size={32} /><span>{n}</span></a>
+export function Features() {
+  const [g, setG] = useState('')
+  return <><div className="chips pick" role="group" aria-label="Nhóm tính năng">{['', ...FEATURES.map(([n]) => n)].map((n) => <button key={n} aria-pressed={g === n} onClick={() => setG(n)}>{n || 'Tất cả'}</button>)}</div>
+    {FEATURES.filter(([n]) => !g || g === n).map(([n, x]) => <section className="card" key={n}><h2>{n}</h2><div className="tilegrid duo">{x.map(TileLink)}</div></section>)}</>
+}
+
+/** Thẻ "Tính năng thường dùng", bấm bút chì để tự chọn tối đa 7 mục. */
+function Favourites() {
+  const [fav, setFav] = useState<string[]>(() => localStorage.getItem(FAV)?.split(',').filter((k) => FLAT.some(([x]) => x === k)) ?? ['so', 'hangmuc', 'nhap'])
+  const [edit, setEdit] = useState(false)
+  const flip = (k: string) => { const n = fav.includes(k) ? fav.filter((x) => x !== k) : [...fav, k]; localStorage.setItem(FAV, n.join(',')); setFav(n) }
+  return <section className="card"><div className="head"><h2>Tính năng thường dùng</h2><button className="icon soft" onClick={() => setEdit(true)} aria-label="Chỉnh sửa tính năng thường dùng"><Icon n="edit" size={20} /></button></div>
+    <div className="tilegrid duo four">{fav.map((k) => TileLink(FLAT.find(([x]) => x === k)!))}<a href="#tinhnang" className="all"><Icon n="grid" size={32} /><span>Tất cả</span></a></div>
+    {edit && <Dialog title="Tính năng thường dùng" onClose={() => setEdit(false)}><p className="muted">Chọn tối đa 7 mục để hiện ở Tổng quan.</p>
+      {FLAT.map(([k, n]) => <label className="check" key={k}><input type="checkbox" checked={fav.includes(k)} disabled={!fav.includes(k) && fav.length > 6} onChange={() => flip(k)} />{n}</label>)}</Dialog>}</section>
+}
+
+const tiny = (n: number) => (n >= 1e9 ? (n / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + 'Tỷ' : n >= 1e6 ? (n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + 'Tr' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n))
+/** Lịch tháng: mỗi ngày ghi tổng thu, tổng chi; bấm vào ngày để xem các khoản. */
+function Calendar({ v, edit }: { v: View; edit: P['edit'] }) {
+  const [ym, setYm] = useState(today().slice(0, 7)), [day, setDay] = useState('')
+  const [y, m] = ym.split('-').map(Number)
+  const by = useMemo(() => { const g = new Map<string, Tx[]>(); for (const t of v.txs) if (t.date.startsWith(ym)) g.set(t.date, [...(g.get(t.date) ?? []), t]); return g }, [v, ym])
+  const sum = totals(v, [...by.values()].flat())
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7 // tuần bắt đầu từ thứ Hai
+  const days = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`)
+  const move = (n: number) => { setYm(shiftMonth(ym, n)); setDay('') }
+  return <div className="calbox"><div className="calhead"><button className="icon plain" onClick={() => move(-1)} aria-label="Tháng trước"><Icon n="left" size={20} /></button><b>tháng {m} {y}</b><button className="icon plain" onClick={() => move(1)} aria-label="Tháng sau"><Icon n="right" size={20} /></button></div>
+    <dl className="cal3"><div><dt>Tổng thu</dt><dd className="thu">{money(sum.thu)} đ</dd></div><div><dt>Tổng chi</dt><dd className="chi">{money(sum.chi)} đ</dd></div><div><dt>Chênh lệch</dt><dd>{money(sum.thu - sum.chi)} đ</dd></div></dl>
+    <div className="cal">{['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => <small key={d}>{d}</small>)}
+      {Array.from({ length: lead }, (_, i) => <span key={i} />)}
+      {days.map((d) => { const s = totals(v, by.get(d) ?? []); return <button key={d} className={d === today() ? 'now' : undefined} aria-pressed={day === d} aria-label={`${viDate(d)}: thu ${money(s.thu)}, chi ${money(s.chi)}`} onClick={() => setDay(day === d ? '' : d)}>
+        <span>{+d.slice(8)}</span>{s.thu > 0 && <i className="thu">{tiny(s.thu)}</i>}{s.chi > 0 && <i className="chi">{tiny(s.chi)}</i>}</button> })}</div>
+    {day && (by.has(day) ? by.get(day)!.map((t) => <TxRow key={t.id} v={v} t={t} onClick={() => edit(t)} />) : <p className="muted">Ngày {viDate(day)} không có khoản nào.</p>)}</div>
+}
 
 export function Home({ v, edit, go }: P) {
   const c = useCloud(), [cls, label] = useSyncLabel()
   const [hide, setHide] = useState(localStorage.getItem(HIDE) === '1')
+  const [full, setFull] = useState(false), [all, setAll] = useState(localStorage.getItem(HEAD) === '1')
+  const [side, setSide] = useState<'chi' | 'thu'>('chi'), [cal, setCal] = useState(false)
   const [span, setSpan] = useState<keyof typeof SPANS>(() => { const s = localStorage.getItem(SPAN) as keyof typeof SPANS; return s in SPANS ? s : 'month' })
   const p = spanOf(span)
-  const data = useMemo(() => { const cur = v.txs.filter((t) => inPeriod(p, t.date)); return { sum: totals(v, cur), cats: groupBy(v, cur, 'cat') } }, [v, p.from, p.to]) // eslint-disable-line
-  const open = v.accounts.filter((a) => !a.archived)
-  const total = open.reduce((n, a) => n + v.balances.get(a.id)!, 0)
+  const data = useMemo(() => {
+    const cur = v.txs.filter((t) => inPeriod(p, t.date)), d = today(), ym = d.slice(0, 7), day = d.slice(8)
+    return { sum: totals(v, cur), cats: groupBy(v, cur, 'cat'), now: spentUntil(v, ym, day), before: spentUntil(v, shiftMonth(ym, -1), day) }
+  }, [v, p.from, p.to]) // eslint-disable-line
+  const f = useMemo(() => finance(v), [v]), head = all ? f.net : f.avail
   const name = c.user?.email.split('@')[0] ?? 'Sổ Thu Chi', soon = useSoon(v).length
-  const { thu, chi } = data.sum, max = Math.max(thu, chi, 1)
+  const { thu, chi } = data.sum, vnd = (n: number) => (hide ? '••••••' : money(n)) + ' đ'
+  const line = (n: string, x: number, to: string) => <a className="bal" href={'#' + to}><span>{n}</span><b>{vnd(x)}</b></a>
   return (
     <>
-      <section className="banner"><div className="hello"><span className="ava">{name.slice(0, 2).toUpperCase()}</span><span className="grow"><small>Xin chào!</small><b>{name}</b></span>
+      <section className="banner"><div className="hello"><span className="ava">{name.slice(0, 1).toUpperCase()}</span><span className="grow"><small>Xin chào!</small><b>{name}</b></span>
         <button className="icon" onClick={() => go('caidat')} aria-label={'Đồng bộ: ' + label} title={label}><Icon n="sync" /><i className={'dot ' + cls} /></button>
         <button className="icon" onClick={() => document.getElementById('nhac')?.scrollIntoView({ behavior: 'smooth' })} aria-label={soon ? `${soon} khoản sắp đến hạn` : 'Không có khoản sắp đến hạn'}><Icon n="bell" />{soon > 0 && <i className="badge">{soon}</i>}</button></div>
-        <div className="total"><span className="grow"><small>Tổng số dư</small><span className="hero"><strong>{hide ? '••••••' : money(total)} đ</strong>
-          <button className="icon" onClick={() => { localStorage.setItem(HIDE, hide ? '' : '1'); setHide(!hide) }} aria-label={hide ? 'Hiện số dư' : 'Ẩn số dư'}><Icon n={hide ? 'eyeoff' : 'eye'} size={20} /></button></span></span>
-          <button className="icon box" onClick={() => go('taikhoan')} aria-label="Xem các tài khoản"><Icon n="right" size={20} /></button></div></section>
+        <div className="wallet"><div className="total"><span className="grow"><label className="pill"><select aria-label="Loại số dư" value={all ? '1' : ''} onChange={(e) => { localStorage.setItem(HEAD, e.target.value); setAll(!!e.target.value) }}><option value="">Số dư khả dụng</option><option value="1">Tài chính hiện tại</option></select><Icon n="down" size={16} /></label>
+          <span className="hero"><strong className={head < 0 && !hide ? 'neg' : ''}>{vnd(head)}</strong>
+            <button className="icon plain" onClick={() => { localStorage.setItem(HIDE, hide ? '' : '1'); setHide(!hide) }} aria-label={hide ? 'Hiện số dư' : 'Ẩn số dư'}><Icon n={hide ? 'eyeoff' : 'eye'} size={22} /></button></span></span>
+          <button className="icon plain" onClick={() => go('taikhoan')} aria-label="Xem các tài khoản"><Icon n="right" /></button></div>
+          {line('Tài khoản chi tiêu', f.spend, 'taikhoan')}
+          {full && <>{line('Sổ tiết kiệm', f.saving, 'tietkiem')}{line('Cho vay chưa thu', f.lent, 'vayno')}{line('Đi vay chưa trả', -f.owe, 'vayno')}{all && line('Tài khoản ngừng sử dụng', f.all - f.spend - f.saving, 'taikhoan')}</>}
+          <button className="unfold" aria-expanded={full} aria-label={full ? 'Thu gọn số dư' : 'Xem chi tiết số dư'} onClick={() => setFull(!full)}><Icon n={full ? 'up' : 'down'} size={20} /></button></div></section>
+      <Favourites />
       {!v.txs.length && <section className="card"><Empty><h2>Sổ đang trống</h2><p>Nhập file Excel đã xuất từ Sổ Thu Chi MISA, hoặc ghi giao dịch đầu tiên.</p>
         <div className="row"><button className="primary" onClick={() => go('nhap')}>Nhập file Excel</button><button onClick={() => edit({})}>Ghi giao dịch</button></div></Empty></section>}
-      <section className="card"><div className="head"><h2>Tình hình thu chi</h2><select aria-label="Kỳ xem" value={span} onChange={(e) => { const s = e.target.value as keyof typeof SPANS; localStorage.setItem(SPAN, s); setSpan(s) }}>{Object.entries(SPANS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
-        <div className="sit"><div className="sum"><div className="two-bars" aria-hidden="true"><span><i className="k-thu" style={{ height: `${(thu / max) * 100}%` }} /></span><span><i className="k-chi" style={{ height: `${(chi / max) * 100}%` }} /></span><small>Thu</small><small>Chi</small></div>
-          <dl><dt>Tổng thu</dt><dd className="thu">{money(thu)} đ</dd><dt>Tổng chi</dt><dd className="chi">{money(chi)} đ</dd><dt>Chênh lệch</dt><dd className="line-top">{money(thu - chi)} đ</dd></dl></div>
-        {chi > 0 && <Donut data={data.cats} k="chi" />}</div>
-        <div className="right"><button onClick={() => go('so')}>Lịch sử ghi chép</button></div></section>
+      <section className="card"><div className="head"><div><h2>Tình hình thu chi</h2>{!cal && <label className="pill text"><select aria-label="Kỳ xem" value={span} onChange={(e) => { const s = e.target.value as keyof typeof SPANS; localStorage.setItem(SPAN, s); setSpan(s) }}>{Object.entries(SPANS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select><Icon n="down" size={16} /></label>}</div>
+        <div className="switch" role="group" aria-label="Kiểu xem"><button aria-pressed={!cal} aria-label="Xem biểu đồ" onClick={() => setCal(false)}><Icon n="pie" /></button><button aria-pressed={cal} aria-label="Xem lịch" onClick={() => setCal(true)}><Icon n="cal" /></button></div></div>
+        {cal ? <Calendar v={v} edit={edit} /> : <>
+          <div className="pair">{(['chi', 'thu'] as const).map((k) => <button key={k} aria-pressed={side === k} onClick={() => setSide(k)}><small>{k === 'chi' ? 'Chi' : 'Thu'}</small><b className={k}>{money(data.sum[k])} đ</b></button>)}</div>
+          <div className="bal"><span>Chênh lệch</span><b>{money(thu - chi)} đ</b></div>
+          {span === 'month' && data.before > 0 && <p className="muted">Chi đến hôm nay {data.now > data.before ? 'tăng' : 'giảm'} {Math.round((Math.abs(data.now - data.before) / data.before) * 100)}% so với cùng kỳ tháng trước ({money(data.before)} đ).</p>}
+          {data.sum[side] > 0 ? <Donut data={data.cats} k={side} /> : <p className="muted">Chưa có khoản {side} nào trong kỳ này.</p>}</>}
+        <div className="head foot-links"><a className="link" href={cal ? '#baocao/thang' : '#baocao/' + side}>Xem báo cáo</a><a className="link" href="#so">Lịch sử ghi chép</a></div></section>
       <div id="nhac"><Alerts v={v} edit={edit} go={go} /></div>
       <Budgets v={v} go={go} />
-      {!!v.txs.length && <section className="card"><div className="head"><h2>Ghi chép gần đây</h2><button className="link" onClick={() => go('so')}>Xem tất cả ›</button></div>
+      {!!v.txs.length && <section className="card recent"><div className="head"><h2>Ghi chép gần đây</h2><a className="link" href="#so">Xem tất cả</a></div>
         {v.txs.slice(0, 6).map((t) => <TxRow key={t.id} v={v} t={t} date onClick={() => edit(t)} />)}</section>}
     </>
   )
+}
+
+/** Trang Khác: thẻ tài khoản Google, mục hay dùng và cài đặt. */
+export function More() {
+  const c = useCloud(), [cls, label] = useSyncLabel(), mail = c.user?.email
+  const row = ([k, n, i]: [string, string, IconName]) => <a className="mrow" key={k} href={'#' + k}><Icon n={i} /><span className="grow">{n}</span><Icon n="right" size={18} /></a>
+  const pick = (...ks: string[]) => ks.map((k) => row(FLAT.find(([x]) => x === k)!))
+  return <><a className="card me" href="#caidat"><span className="ava">{(mail ?? 'S').slice(0, 1).toUpperCase()}</span><span className="grow"><b>{mail?.split('@')[0] ?? 'Chưa đăng nhập'}</b><small>{mail ?? 'Đăng nhập Google để đồng bộ giữa các máy'}</small><small><i className={'dot ' + cls} />{label}</small></span><Icon n="right" size={18} /></a>
+    <section className="mgroup"><div className="head"><h2>Bạn hay dùng</h2><a className="link" href="#tinhnang">Xem tất cả</a></div><div className="card duo">{pick('so', 'hangmuc', 'nhap')}</div></section>
+    <section className="mgroup"><h2>Kế hoạch và kiểm soát</h2><div className="card duo">{pick('hanmuc', 'dinhky', 'mau', 'vayno', 'tietkiem')}</div></section>
+    <section className="mgroup"><h2>Cài đặt</h2><div className="card duo">{pick('caidat')}{row(['baocao/thang', 'Xuất Excel, in PDF', 'print'])}</div></section></>
 }
 
 const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy']
@@ -115,27 +185,26 @@ const VIEWS: Record<string, [string, string, By, 'thu' | 'chi' | undefined, Icon
 export const reportTitle = (k?: string) => VIEWS[k ?? '']?.[0]
 
 /** Trang chính của Báo cáo: tài chính hiện tại, 5 tháng gần nhất và danh sách báo cáo. */
-export function ReportHome({ v, go }: P) {
+export function ReportHome({ v, go, edit }: P) {
   const ym = today().slice(0, 7)
+  const f = useMemo(() => finance(v), [v])
   const m = useMemo(() => {
-    let own = 0, owe = 0
-    for (const a of v.accounts) if (!a.archived) { const b = v.balances.get(a.id)!; b > 0 ? (own += b) : (owe -= b) }
-    for (const d of debts(v)) { own += Math.max(0, d.lent); owe += Math.max(0, d.borrowed) }
     const g = new Map(groupBy(v, v.txs, 'month').map((x) => [x.key, x]))
     const months = [-4, -3, -2, -1, 0].map((n): Group => { const k = shiftMonth(ym, n); return g.get(k) ?? { key: k, name: k, thu: 0, chi: 0, n: 0 } })
-    return { own, owe, months }
+    return { months }
   }, [v, ym])
   const [prev, cur] = m.months.slice(3), rate = prev.chi ? Math.round((cur.chi / prev.chi - 1) * 100) : null
   const tile = (k: string, n: string, i: IconName) => <a key={k} href={'#' + k}><Icon n={i} /><span>{n}</span></a>
   return <>
-    <section className="banner fin"><small>Tài chính hiện tại</small><strong>{money(m.own - m.owe)} đ</strong>
-      <div className="two"><button onClick={() => go('taikhoan')}><small>Tổng có</small><b>{money(m.own)} đ</b><i><Icon n="right" size={16} /></i></button><button onClick={() => go('vayno')}><small>Tổng nợ</small><b>{money(m.owe)} đ</b><i><Icon n="right" size={16} /></i></button></div></section>
+    <section className="banner fin"><small>Tài chính hiện tại</small><strong>{money(f.net)} đ</strong>
+      <div className="two"><button onClick={() => go('taikhoan')}><small>Tổng có</small><b>{money(f.own)} đ</b><i><Icon n="right" size={16} /></i></button><button onClick={() => go('vayno')}><small>Tổng nợ</small><b>{money(f.owe)} đ</b><i><Icon n="right" size={16} /></i></button></div></section>
     <section className="card"><div className="head"><div><h2>Tình hình thu chi</h2><small>5 tháng gần nhất</small></div><a className="link" href="#baocao/thang">Xem chi tiết</a></div>
       <div className="mini"><MiniBars data={m.months} />{rate !== null && <div><small>Chi tiêu so với tháng {+prev.key.slice(5)}</small><strong className={rate > 0 ? 'chi' : 'thu'}>{rate > 0 ? '↑' : rate < 0 ? '↓' : ''} {Math.abs(rate)}%</strong></div>}</div></section>
-    <div className="tilegrid two-col">{tile('baocao/chi', 'Phân tích chi tiêu', 'spend')}{tile('baocao/thu', 'Phân tích thu', 'income')}{tile('vayno', 'Theo dõi vay nợ', 'debt')}
+    <section className="card"><Calendar v={v} edit={edit} /></section>
+    <div className="tilegrid two-col duo">{tile('baocao/chi', 'Phân tích chi tiêu', 'spend')}{tile('baocao/thu', 'Phân tích thu', 'income')}{tile('vayno', 'Theo dõi vay nợ', 'debt')}
       {tile('baocao/doituong', 'Đối tượng thu/chi', 'user')}{tile('baocao/sukien', 'Chuyến đi, sự kiện', 'trip')}{tile('baocao/taikhoan', 'Thu chi theo tài khoản', 'wallet')}</div>
     <Budgets v={v} go={go} />
-    <p className="muted">Tổng có và Tổng nợ gồm số dư các tài khoản và các khoản vay nợ chưa xong.</p>
+    <p className="muted">Tổng có là số dư mọi tài khoản, kể cả đã ngừng sử dụng, cộng tiền cho vay chưa thu. Tổng nợ là tiền đi vay chưa trả.</p>
   </>
 }
 
@@ -175,7 +244,7 @@ export function Reports({ v, view }: P & { view: string }) {
       {base === 'month' && <div className="utabs" role="group" aria-label="Gộp theo"><button aria-pressed={!q4} onClick={() => setQ4(false)}>Theo tháng</button><button aria-pressed={q4} onClick={() => setQ4(true)}>Theo quý</button></div>}
       <>
         <div className="tiles"><Tile name="Thu" n={sum.thu} cls="k-thu" /><Tile name="Chi" n={sum.chi} cls="k-chi" /><Tile name="Chênh lệch" n={sum.thu - sum.chi} /></div>
-        {skipped > 0 && <p className="muted">Không tính {skipped} giao dịch chuyển khoản nội bộ hoặc điều chỉnh số dư.</p>}
+        {skipped > 0 && <p className="muted">Không tính {skipped} giao dịch điều chỉnh số dư, chuyển khoản hoặc đã đánh dấu không tính vào báo cáo.</p>}
         {!data.length ? <Empty><p>Kỳ này không có số liệu.</p></Empty> : by === 'month' || by === 'quarter'
           ? <section className="card"><ThuChiChart data={data} /></section>
           : side ? <section className="card"><h2>{side === 'chi' ? 'Tổng chi' : 'Tổng thu'}: <span className={side}>{money(sum[side])} đ</span></h2>{sum[side] > 0 && <Donut data={data} k={side} />}<RankBars data={data} k={side} icon={iconOf} /></section>
@@ -204,6 +273,7 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
       <button className="body" onClick={() => go('so/' + a.id)}><b>{a.name}</b><strong className={v.balances.get(a.id)! < 0 ? 'neg' : ''}>{money(v.balances.get(a.id)!)} đ</strong>{a.card && <CardLine v={v} a={a} />}</button>
       {a.card && !a.archived && <button onClick={() => edit(payCard(v, a))}>Trả thẻ</button>}
       <button className="icon plain" onClick={() => setMenu(a)} aria-label={'Tuỳ chọn cho ' + a.name}><Icon n="dots" /></button></div>)
+  const f = useMemo(() => finance(v), [v])
   const mine = v.accounts.filter((a) => !a.sav), open = mine.filter((a) => !a.archived), shut = mine.filter((a) => a.archived)
   const act = (name: string, f: () => void) => <button className="line" onClick={() => { setMenu(null); f() }}>{name}</button>
   const dialogs = <>
@@ -215,9 +285,9 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
   if (saving) return <>{tabs}<SavingsPage v={v} onMenu={setMenu} />{dialogs}</>
   return (
     <>{tabs}
-      <div className="head"><h2>Tổng tiền: {money(open.reduce((s, a) => s + v.balances.get(a.id)!, 0))} đ</h2><button className="primary" onClick={() => setE({ kind: 'cash', initial: 0 })}>Thêm tài khoản</button></div>
-      <section className="card"><h3 className="sec">Đang sử dụng</h3>{open.map(row)}{!open.length && <Empty><p>Chưa có tài khoản nào.</p></Empty>}</section>
-      {!!shut.length && <section className="card"><h3 className="sec">Đã ngừng sử dụng</h3>{shut.map(row)}</section>}
+      <div className="head"><h2>Tổng tiền: <span className={f.all < 0 ? 'neg' : ''}>{money(f.all)} đ</span></h2><button className="primary" onClick={() => setE({ kind: 'cash', initial: 0 })}>Thêm tài khoản</button></div>
+      <section className="card"><h3 className="sec">Đang sử dụng ({money(f.spend)} đ)</h3>{open.map(row)}{!open.length && <Empty><p>Chưa có tài khoản nào.</p></Empty>}</section>
+      {!!shut.length && <section className="card"><h3 className="sec">Ngừng sử dụng ({money(f.all - f.spend - f.saving)} đ)</h3>{shut.map(row)}</section>}
       {dialogs}
     </>
   )
@@ -235,7 +305,7 @@ function AccForm({ v, a, count, onClose }: { v: View; a: Partial<Account>; count
   const del = async () => {
     const old = v.acc.get(a.id!)!
     const txs = v.txs.filter((t) => t.accountId === a.id || t.toAccountId === a.id)
-    if (!confirm(`Xoá tài khoản “${old.name}” cùng ${txs.length} giao dịch của nó?\nNếu chỉ muốn ẩn đi, hãy chọn “Ngừng dùng”.`)) return
+    if (!confirm(`Xoá tài khoản “${old.name}” cùng ${txs.length} giao dịch của nó?\nNếu chỉ muốn ẩn đi, hãy chọn “Ngừng sử dụng”.`)) return
     if (await attempt(remove(old, ...txs), 'Đã xoá tài khoản.', () => void attempt(save(old, ...txs)))) onClose()
   }
   return (
@@ -248,7 +318,7 @@ function AccForm({ v, a, count, onClose }: { v: View; a: Partial<Account>; count
         <div className="two"><label>Ngày sao kê<input type="number" min={1} max={31} value={x.card.statement || ''} onChange={(e) => set({ ...x, card: { ...x.card!, statement: Math.floor(+e.target.value) } })} /></label>
           <label>Ngày đến hạn trả<input type="number" min={1} max={31} value={x.card.due || ''} onChange={(e) => set({ ...x, card: { ...x.card!, due: Math.floor(+e.target.value) } })} /></label></div>
         <p className="muted">Tiền đang nợ thẻ là số âm. Nếu thẻ đang có dư nợ, nhập số dư ban đầu có dấu trừ, ví dụ -3.000.000.</p></>}
-      {a.id && <label className="check"><input type="checkbox" checked={!!x.archived} onChange={(e) => set({ ...x, archived: e.target.checked })} />Ngừng dùng (ẩn khỏi tổng số dư, giữ nguyên giao dịch)</label>}
+      {a.id && <label className="check"><input type="checkbox" checked={!!x.archived} onChange={(e) => set({ ...x, archived: e.target.checked })} />Ngừng sử dụng (không tính vào số dư khả dụng, giữ nguyên giao dịch)</label>}
       {err && <p className="err" role="alert">{err}</p>}
       <footer>{a.id && <button type="button" className="danger" onClick={() => void del()}>Xoá{count ? ` cùng ${count} giao dịch` : ''}</button>}<button className="primary">Lưu</button></footer>
     </form></Dialog>)

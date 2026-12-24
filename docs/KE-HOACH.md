@@ -32,6 +32,7 @@
 - **Hạn trả nợ đặt theo người**, số còn nợ luôn tính từ giao dịch. Mỗi người có một hạn cho mỗi chiều nợ.
 - **PDF tạo bằng chức năng in của trình duyệt** nên đúng dấu tiếng Việt mà không cần thư viện. Bản in tính mọi giao dịch làm đổi số dư, để đầu kỳ + thu − chi luôn bằng cuối kỳ; phần chuyển khoản và điều chỉnh ghi riêng.
 - **Bố cục theo app MISA** để người dùng cũ quen tay: thanh dưới 5 mục, phiếu Ghi chép, trang Báo cáo. Không dùng tên, logo hay hình biểu tượng của MISA.
+- **Cách cộng số dư theo app MISA** (hàm `finance`): tài khoản ngừng sử dụng vẫn nằm trong tổng tiền; số dư khả dụng = tài khoản đang dùng + cho vay chưa thu − đi vay chưa trả.
 
 ## Cấu trúc file MISA (đọc từ file xuất thật)
 
