@@ -50,7 +50,7 @@ export function buildView(recs: Iterable<Rec>): View {
 
 /** Giao dịch có được cộng vào tổng thu/chi của báo cáo không. */
 export function counted(v: View, t: Tx): t is Tx & { type: 'thu' | 'chi' } {
-  if (t.type === 'ck') return false
+  if (t.type === 'ck' || t.excluded) return false
   const c = t.categoryId ? v.cat.get(t.categoryId) : undefined
   return !(c?.excluded || (c?.parentId && v.cat.get(c.parentId)?.excluded))
 }
@@ -59,6 +59,16 @@ export function totals(v: View, txs: Tx[]) {
   let thu = 0, chi = 0
   for (const t of txs) if (counted(v, t)) t.type === 'thu' ? (thu += t.amount) : (chi += t.amount)
   return { thu, chi }
+}
+
+/** Chi từ ngày 1 đến `day` của tháng `ym`. */
+export const spentUntil = (v: View, ym: string, day: string) => totals(v, v.txs.filter((t) => t.date >= ym + '-01' && t.date <= ym + '-' + day)).chi
+
+/** Hạng mục ghi nhiều nhất từ ngày `since`, để bấm chọn nhanh. */
+export function frequentCats(v: View, type: 'thu' | 'chi', since: string, max = 6): Category[] {
+  const n = new Map<string, number>()
+  for (const t of v.txs) if (t.type === type && t.date >= since && t.categoryId && v.cat.has(t.categoryId)) n.set(t.categoryId, (n.get(t.categoryId) ?? 0) + 1)
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, max).map(([id]) => v.cat.get(id)!)
 }
 
 export function catName(v: View, id?: string): string {

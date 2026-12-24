@@ -5,6 +5,7 @@ Web app quản lý thu chi cá nhân và công trình, cài được lên điệ
 - **Nhập Excel từ Sổ Thu Chi MISA**: nhiều file, nhiều tài khoản một lần; xem trước, đối chiếu số dư, không nhập trùng.
 - **Đồng bộ qua tài khoản Google** giữa các máy (cần cài một lần: [docs/CAI-DAT-DONG-BO.md](docs/CAI-DAT-DONG-BO.md)).
 - Ghi thu, chi, chuyển khoản; hạng mục cha/con; hạn mức chi; điều chỉnh số dư.
+- Lịch thu chi theo ngày, so chi tiêu với cùng kỳ tháng trước, hạng mục hay dùng, sao chép giao dịch, khoản không tính vào báo cáo.
 - Thu chi định kỳ tự ghi hoặc chỉ nhắc; vay nợ theo người có hạn trả; sổ tiết kiệm có lãi dự kiến và nhắc đáo hạn.
 - Mẫu ghi chép điền nhanh; thẻ tín dụng nhắc hạn trả theo sao kê; báo cáo theo quý, in hoặc lưu PDF có đối chiếu số dư đầu kỳ và cuối kỳ.
 - Báo cáo theo tháng, hạng mục, tài khoản, người nhận, công trình/sự kiện.

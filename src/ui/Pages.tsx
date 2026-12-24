@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { catName, counted, delta, groupBy, quarterOf, totals, type Group, type View } from '../lib/calc'
+import { catName, counted, delta, groupBy, quarterOf, spentUntil, totals, type Group, type View } from '../lib/calc'
 import { iconOf } from '../lib/defaults'
 import { cardInfo } from '../lib/plans'
 import { remove, save } from '../lib/store'
@@ -39,7 +39,8 @@ export function Home({ v, edit, go }: P) {
     const g = new Map(groupBy(v, v.txs.filter((t) => t.date.slice(0, 7) >= start && t.date.slice(0, 7) <= ym), 'month').map((x) => [x.key, x]))
     const months = Array.from({ length: 12 }, (_, i): Group => { const k = shiftMonth(start, i); return g.get(k) ?? { key: k, name: k.slice(5) + '/' + k.slice(0, 4), thu: 0, chi: 0, n: 0 } })
     const cur = v.txs.filter((t) => inPeriod(p, t.date))
-    return { months, sum: totals(v, cur), cats: groupBy(v, cur, 'cat') }
+    const day = today().slice(8), prev = shiftMonth(ym, -1)
+    return { months, cur, sum: totals(v, cur), cats: groupBy(v, cur, 'cat'), now: spentUntil(v, ym, day), before: spentUntil(v, prev, day) }
   }, [v, ym]) // eslint-disable-line
   const open = v.accounts.filter((a) => !a.archived)
   const total = open.reduce((n, a) => n + v.balances.get(a.id)!, 0)
@@ -51,7 +52,9 @@ export function Home({ v, edit, go }: P) {
       <Alerts v={v} edit={edit} go={go} />
       <h2>Tháng này</h2>
       <div className="tiles"><Tile name="Thu" n={data.sum.thu} cls="k-thu" /><Tile name="Chi" n={data.sum.chi} cls="k-chi" /><Tile name="Chênh lệch" n={data.sum.thu - data.sum.chi} /></div>
+      {data.before > 0 && <p className="muted">Chi đến hôm nay {data.now > data.before ? 'tăng' : 'giảm'} {Math.round((Math.abs(data.now - data.before) / data.before) * 100)}% so với cùng kỳ tháng trước ({money(data.before)} đ).</p>}
       <Budgets v={v} go={go} />
+      {data.cur.length > 0 && <Calendar v={v} ym={ym} txs={data.cur} />}
       <div className="cols">
         <section className="card"><h2>12 tháng gần đây</h2><ThuChiChart data={data.months} /></section>
         <section className="card"><h2>Chi tháng này theo hạng mục</h2><RankBars data={data.cats.slice(0, 12)} k="chi" icon={iconOf} /></section>
@@ -59,6 +62,30 @@ export function Home({ v, edit, go }: P) {
       {!!v.txs.length && <section className="card"><div className="head"><h2>Giao dịch gần đây</h2><button className="link" onClick={() => go('so')}>Xem tất cả</button></div>
         {v.txs.slice(0, 6).map((t) => <TxRow key={t.id} v={v} t={t} onClick={() => edit(t)} />)}</section>}
     </>
+  )
+}
+
+const short = (n: number) => (n >= 1e6 ? (n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + 'tr' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n))
+
+/** Lịch tháng: mỗi ngày ghi tổng thu, tổng chi; bấm vào ngày để xem các khoản. */
+function Calendar({ v, ym, txs }: { v: View; ym: string; txs: Tx[] }) {
+  const [day, setDay] = useState('')
+  const [y, m] = ym.split('-').map(Number)
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7 // tuần bắt đầu từ thứ Hai
+  const days = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`)
+  const picked = txs.filter((t) => t.date === day)
+  return (
+    <section className="card"><h2>Lịch thu chi tháng này</h2>
+      <div className="cal">
+        {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => <small key={d}>{d}</small>)}
+        {Array.from({ length: lead }, (_, i) => <span key={i} />)}
+        {days.map((d) => { const s = totals(v, txs.filter((t) => t.date === d)); return (
+          <button key={d} aria-pressed={day === d} aria-label={`${viDate(d)}: thu ${money(s.thu)}, chi ${money(s.chi)}`} onClick={() => setDay(day === d ? '' : d)}>
+            <b>{+d.slice(8)}</b>{s.thu > 0 && <i className="thu">{short(s.thu)}</i>}{s.chi > 0 && <i className="chi">{short(s.chi)}</i>}
+          </button>) })}
+      </div>
+      {day && (picked.length ? <ul>{picked.map((t) => <li key={t.id}>{t.note || catName(v, t.categoryId)}: <span className={t.type}>{money(t.amount)}</span></li>)}</ul> : <p className="muted">Ngày này không có khoản nào.</p>)}
+    </section>
   )
 }
 

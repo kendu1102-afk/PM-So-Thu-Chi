@@ -46,7 +46,7 @@ function App() {
         <a href="#baocao" aria-current={page === 'baocao' ? 'page' : undefined}><span>📊</span>Báo cáo</a>
         <a href="#khac" aria-current={more ? 'page' : undefined}><span>☰</span>Khác</a>
       </nav>
-      {draft && <TxForm v={v} draft={Object.fromEntries(Object.entries(draft).filter(([, x]) => x !== undefined))} onClose={() => setDraft(null)} />}
+      {draft && <TxForm key={draft.id ?? 'moi'} onCopy={setDraft} v={v} draft={Object.fromEntries(Object.entries(draft).filter(([, x]) => x !== undefined))} onClose={() => setDraft(null)} />}
       <Toasts />
     </div>
   )

@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import { catName, type View } from '../lib/calc'
+import { catName, frequentCats, type View } from '../lib/calc'
 import { remove, save } from '../lib/store'
 import type { Tx } from '../lib/types'
-import { newId, norm, nowTime, today } from '../lib/util'
+import { newId, norm, nowTime, shiftMonth, today } from '../lib/util'
 import { attempt, CatSelect, Dialog, MoneyInput } from './common'
 
 export type Draft = Partial<Tx>
 const LAST = 'stc-last-account'
 
-export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: () => void }) {
+export function TxForm({ v, draft, onClose, onCopy }: { v: View; draft: Draft; onClose: () => void; onCopy: (d: Draft) => void }) {
   const accounts = v.accounts.filter((a) => !a.archived || a.id === draft.accountId || a.id === draft.toAccountId)
   const [t, set] = useState<Draft>(() => {
     const last = localStorage.getItem(LAST) ?? ''
@@ -21,6 +21,7 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
     return { payee: pick('payee'), event: pick('event') }
   }, [v])
   const old = draft.id ? (draft as Tx) : undefined
+  const frequent = useMemo(() => (t.type === 'ck' ? [] : frequentCats(v, t.type!, shiftMonth(today().slice(0, 7), -3) + '-01')), [v, t.type])
 
   async function submit(again: boolean) {
     if (!t.amount) return setErr('Chưa nhập số tiền.')
@@ -32,6 +33,7 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
       amount: t.amount, accountId: t.accountId,
       toAccountId: t.type === 'ck' ? t.toAccountId : undefined, categoryId: t.type === 'ck' ? undefined : t.categoryId || undefined,
       payee: t.payee?.trim() || undefined, event: t.event?.trim() || undefined, note: t.note?.trim() || undefined,
+      excluded: t.type !== 'ck' && t.excluded ? true : undefined,
     }
     const tpl = keep ? [{ t: 'tpl' as const, id: newId('m'), name: r.note || (r.type === 'ck' ? 'Chuyển khoản' : catName(v, r.categoryId)), type: r.type, amount: r.amount, accountId: r.accountId,
       toAccountId: r.toAccountId, categoryId: r.categoryId, payee: r.payee, event: r.event, note: r.note }] : []
@@ -59,6 +61,9 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
         </div>
         <label>Số tiền<MoneyInput value={t.amount ?? 0} onChange={(amount) => up({ amount })} autoFocus={!old} /></label>
         {t.type !== 'ck' && <label>Hạng mục<CatSelect v={v} type={t.type!} value={t.categoryId} onChange={(categoryId) => up({ categoryId })} /></label>}
+        {frequent.length > 0 && <div className="chips" role="group" aria-label="Hạng mục hay dùng">
+          {frequent.map((c) => <button type="button" key={c.id} aria-pressed={t.categoryId === c.id} onClick={() => up({ categoryId: c.id })}>{c.name}</button>)}
+        </div>}
         <div className="two">
           {accSelect('accountId', t.type === 'ck' ? 'Từ tài khoản' : 'Tài khoản')}
           {t.type === 'ck' && accSelect('toAccountId', 'Đến tài khoản')}
@@ -72,12 +77,14 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
           <label>{t.type === 'thu' ? 'Thu từ ai' : 'Chi cho ai'}<input list="h-payee" value={t.payee ?? ''} onChange={(e) => up({ payee: e.target.value })} maxLength={200} /></label>
           <label>Công trình/Sự kiện<input list="h-event" value={t.event ?? ''} onChange={(e) => up({ event: e.target.value })} maxLength={200} /></label>
         </div>}
+        {t.type !== 'ck' && <label className="check"><input type="checkbox" checked={!!t.excluded} onChange={(e) => up({ excluded: e.target.checked })} />Không tính vào báo cáo</label>}
         <datalist id="h-payee">{hints.payee.map((x) => <option key={x} value={x} />)}</datalist>
         <datalist id="h-event">{hints.event.map((x) => <option key={x} value={x} />)}</datalist>
         {!old && <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />Lưu làm mẫu để lần sau điền nhanh</label>}
         {err && <p className="err" role="alert">{err}</p>}
         <footer>
           {old && <button type="button" className="danger" onClick={() => { void attempt(remove(old), 'Đã xoá giao dịch.', () => void attempt(save(old))); onClose() }}>Xoá</button>}
+          {old && <button type="button" onClick={() => { const { id: _, src: __, updatedAt: ___, ...copy } = old; onCopy({ ...copy, date: today(), time: nowTime() }) }}>Sao chép</button>}
           {!old && <button type="button" onClick={() => void submit(true)}>Ghi và nhập tiếp</button>}
           <button className="primary">{old ? 'Lưu' : 'Ghi'}</button>
         </footer>

@@ -36,6 +36,8 @@ export interface Tx extends Base {
   payee?: string
   event?: string
   note?: string
+  /** Vẫn tính vào số dư nhưng không cộng vào báo cáo thu chi (chỉ riêng giao dịch này). */
+  excluded?: boolean
   /** Tên sheet/tài khoản gốc nếu giao dịch đến từ file Excel. */
   src?: string
 }
