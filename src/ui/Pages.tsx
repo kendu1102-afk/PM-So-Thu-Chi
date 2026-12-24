@@ -266,6 +266,8 @@ export const payCard = (v: View, a: Account): Draft => {
 }
 export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
   const [e, setE] = useState<Partial<Account> | null>(null), [adj, setAdj] = useState<Account | null>(null), [menu, setMenu] = useState<Account | null>(null), [choose, setChoose] = useState(false)
+  const [showShut, setShowShut] = useState(false)
+  const pause = (a: Account) => void attempt(save({ ...a, archived: a.archived ? undefined : true }), a.archived ? 'Đã dùng lại ' + a.name + '.' : 'Đã ngừng sử dụng ' + a.name + '.', () => void attempt(save(a)))
   const n = useMemo(() => { const m = new Map<string, number>(); for (const t of v.txs) for (const a of [t.accountId, t.toAccountId]) if (a) m.set(a, (m.get(a) ?? 0) + 1); return m }, [v])
   const tabs = <nav className="utabs" aria-label="Loại tài khoản"><a href="#taikhoan" aria-current={saving ? undefined : 'page'}>Tài khoản</a><a href="#tietkiem" aria-current={saving ? 'page' : undefined}>Sổ tiết kiệm</a></nav>
   const row = (a: Account) => (
@@ -278,7 +280,7 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
   const act = (name: string, f: () => void) => <button className="line" onClick={() => { setMenu(null); f() }}>{name}</button>
   const dialogs = <>
       {menu && <Dialog title={menu.name} cls="menu" onClose={() => setMenu(null)}><small>{KINDS[menu.kind][0]} · {n.get(menu.id) ?? 0} giao dịch</small>
-        {act('Xem giao dịch', () => go('so/' + menu.id))}{!menu.archived && act('Chuyển khoản', () => edit({ type: 'ck', accountId: menu.id }))}{act('Điều chỉnh số dư', () => setAdj(menu))}{act('Sửa', () => setE(menu))}</Dialog>}
+        {act('Xem giao dịch', () => go('so/' + menu.id))}{!menu.archived && act('Chuyển khoản', () => edit({ type: 'ck', accountId: menu.id }))}{act('Điều chỉnh số dư', () => setAdj(menu))}{act('Sửa', () => setE(menu))}{act(menu.archived ? 'Sử dụng lại' : 'Ngừng sử dụng', () => pause(menu))}</Dialog>}
       {choose && <InUse v={v} onClose={() => setChoose(false)} />}
       {e && <AccForm v={v} a={e} count={n.get(e.id ?? '') ?? 0} onClose={() => setE(null)} />}
       {adj && <Adjust v={v} a={adj} onClose={() => setAdj(null)} />}
@@ -289,7 +291,7 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
       <div className="head"><h2>Tổng tiền: <span className={f.all < 0 ? 'neg' : ''}>{money(f.all)} đ</span></h2><button className="primary" onClick={() => setE({ kind: 'cash', initial: 0 })}>Thêm tài khoản</button></div>
       {mine.length > 1 && <button className="block out" onClick={() => setChoose(true)}>Chọn tài khoản đang dùng</button>}
       <section className="card"><h3 className="sec">Đang sử dụng ({money(f.spend)} đ)</h3>{open.map(row)}{!open.length && <Empty><p>Chưa có tài khoản nào.</p></Empty>}</section>
-      {!!shut.length && <section className="card"><h3 className="sec">Ngừng sử dụng ({money(f.all - f.spend - f.saving)} đ)</h3>{shut.map(row)}</section>}
+      {!!shut.length && <section className="card"><button className="shut" aria-expanded={showShut} onClick={() => setShowShut(!showShut)}><span className="grow">Ngừng sử dụng ({shut.length}) · {money(shut.reduce((s, a) => s + v.balances.get(a.id)!, 0))} đ</span><Icon n={showShut ? 'up' : 'down'} size={18} /></button>{showShut && shut.map(row)}</section>}
       {dialogs}
     </>
   )
