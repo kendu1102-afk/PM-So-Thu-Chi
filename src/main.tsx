@@ -5,7 +5,7 @@ import { open, useView } from './lib/store'
 import { Toasts } from './ui/common'
 import { Import } from './ui/Import'
 import { Accounts, Budgets, Categories, Home, Ledger, Reports } from './ui/Pages'
-import { DebtPage, RulesPage, SavingsPage, useAutoRules } from './ui/Plans'
+import { DebtPage, RulesPage, SavingsPage, TemplatesPage, useAutoRules } from './ui/Plans'
 import { Settings, useSyncLabel } from './ui/Settings'
 import { TxForm, type Draft } from './ui/TxForm'
 import './style.css'
@@ -13,7 +13,7 @@ import './style.css'
 const NAV = [
   ['', 'Tổng quan', '🏠'], ['so', 'Giao dịch', '📒'], ['baocao', 'Báo cáo', '📊'], ['taikhoan', 'Tài khoản', '👛'],
   ['dinhky', 'Thu chi định kỳ', '🔁'], ['vayno', 'Vay nợ', '🤝'], ['tietkiem', 'Sổ tiết kiệm', '🐷'],
-  ['nhap', 'Nhập Excel', '📥'], ['hanmuc', 'Hạn mức chi', '🎯'], ['hangmuc', 'Hạng mục', '🏷️'], ['caidat', 'Đồng bộ và sao lưu', '⚙️'],
+  ['mau', 'Mẫu ghi chép', '📝'], ['nhap', 'Nhập Excel', '📥'], ['hanmuc', 'Hạn mức chi', '🎯'], ['hangmuc', 'Hạng mục', '🏷️'], ['caidat', 'Đồng bộ và sao lưu', '⚙️'],
 ] as const
 
 function App() {
@@ -36,7 +36,7 @@ function App() {
         <header className="top"><h1>{title}</h1><a href="#caidat" className="sync"><span className={'dot ' + cls} />{label}</a>
           <button className="primary add-d" onClick={() => setDraft({ accountId: page === 'so' && arg ? arg : undefined })}>Ghi giao dịch</button></header>
         {page === 'so' ? <Ledger key={arg ?? ''} {...p} preset={arg} /> : page === 'baocao' ? <Reports {...p} /> : page === 'taikhoan' ? <Accounts {...p} />
-          : page === 'dinhky' ? <RulesPage {...p} /> : page === 'vayno' ? <DebtPage {...p} /> : page === 'tietkiem' ? <SavingsPage {...p} />
+          : page === 'dinhky' ? <RulesPage {...p} /> : page === 'vayno' ? <DebtPage {...p} /> : page === 'tietkiem' ? <SavingsPage {...p} /> : page === 'mau' ? <TemplatesPage {...p} />
           : page === 'nhap' ? <Import {...p} /> : page === 'hanmuc' ? <Budgets {...p} full /> : page === 'hangmuc' ? <Categories {...p} /> : page === 'caidat' ? <Settings {...p} />
             : page === 'khac' ? <section className="card menu">{NAV.slice(3).map(([k, n, i]) => <a key={k} href={'#' + k}><span>{i}</span>{n}</a>)}</section> : <Home {...p} />}
       </main>

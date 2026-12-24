@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { catName, debts, type Debt, type View } from '../lib/calc'
 import { useCloud } from '../lib/cloud'
 import { defaults } from '../lib/defaults'
-import { dueId, dueRules, interest, nextDate, occurrences, ruleOk, ruleTx, savingInfo } from '../lib/plans'
+import { cardInfo, dueId, dueRules, interest, nextDate, occurrences, ruleOk, ruleTx, savingInfo } from '../lib/plans'
 import { apply, known, remove, save } from '../lib/store'
 import type { Account, Due, Rule, Tx } from '../lib/types'
 import { addDays, addMonths, daysBetween, money, newId, norm, nowTime, today, viDate } from '../lib/util'
@@ -247,6 +247,22 @@ function SavingEnd({ v, a, onClose }: { v: View; a: Account; onClose: () => void
     {err && <p className="err" role="alert">{err}</p>}<footer><button className="primary">{renew ? 'Gửi tiếp' : 'Tất toán'}</button></footer></form></Dialog>
 }
 
+/** Tình trạng thẻ tín dụng, hiện dưới tên tài khoản. */
+export function CardLine({ v, a }: { v: View; a: Account }) {
+  const i = cardInfo(v, a, today())
+  return <small className={i.toPay > 0 && i.due <= today() ? 'neg' : ''}>{i.toPay > 0 ? `Sao kê ${viDate(i.statement)}: cần trả ${money(i.toPay)} đ trước ${viDate(i.due)} (${when(i.due)})` : `Đã trả đủ kỳ sao kê ${viDate(i.statement)}`}{a.card!.limit > 0 ? ` · còn dùng được ${money(i.left)} đ` : ''}</small>
+}
+
+/* ---------- Mẫu ghi chép ---------- */
+
+export function TemplatesPage({ v, edit }: P) {
+  return <><p className="muted">Mẫu hiện ở đầu phiếu ghi giao dịch, bấm một cái là điền xong. Tạo mẫu bằng cách đánh dấu “Lưu làm mẫu” khi ghi giao dịch.</p>
+    <section className="card">{!v.templates.length && <Empty><p>Chưa có mẫu nào.</p><button className="primary" onClick={() => edit({})}>Ghi giao dịch</button></Empty>}
+      {v.templates.map((m) => <div className="plan" key={m.id}><span className="body"><b>{m.name}</b><small>{[money(m.amount) + ' đ', m.type === 'ck' ? 'Chuyển khoản' : catName(v, m.categoryId), v.acc.get(m.accountId)?.name].filter(Boolean).join(' · ')}</small></span>
+        <button className="primary" onClick={() => edit({ type: m.type, amount: m.amount, accountId: v.acc.has(m.accountId) ? m.accountId : undefined, toAccountId: m.toAccountId, categoryId: m.categoryId, payee: m.payee, event: m.event, note: m.note })}>Dùng</button>
+        <button className="danger" onClick={() => void attempt(remove(m), 'Đã xoá mẫu.', () => void attempt(save(m)))}>Xoá</button></div>)}</section></>
+}
+
 /* ---------- Nhắc ở trang Tổng quan ---------- */
 
 export function Alerts({ v, go }: P) {
@@ -254,6 +270,7 @@ export function Alerts({ v, go }: P) {
   const list = useMemo(() => [
     ...debts(v).flatMap((d) => SIDES.filter(([k]) => d[k] > 0).map(([k, , , , pre]) => ({ at: v.dues.get(dueId(k, d.name))?.date ?? '9', text: pre + d.name, n: d[k], page: 'vayno', icon: '🤝' }))),
     ...v.accounts.filter((a) => a.sav && !a.archived).map((a) => { const i = savingInfo(v, a); return { at: i.end, text: 'Đáo hạn ' + a.name, n: i.principal, page: 'tietkiem', icon: KINDS.saving[1] } }),
+    ...v.accounts.filter((a) => a.card && !a.archived).map((a) => { const i = cardInfo(v, a, today()); return { at: i.toPay > 0 ? i.due : '9', text: 'Trả thẻ ' + a.name, n: i.toPay, page: 'taikhoan', icon: KINDS.credit[1] } }),
   ].filter((x) => x.at <= limit).sort((a, b) => a.at.localeCompare(b.at)), [v, limit])
   return <>
     {!!list.length && <section className="card"><h2>Sắp đến hạn</h2>{list.map((x) => <button className="tx" key={x.page + x.text} onClick={() => go(x.page)}><span className="ic">{x.icon}</span>

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { buildView, debts } from '../src/lib/calc'
+import { buildView, debts, groupBy, statement } from '../src/lib/calc'
 import { defaults } from '../src/lib/defaults'
-import { dueRules, interest, nextDate, occurrences, ruleTx, savingInfo } from '../src/lib/plans'
-import type { Rec, Rule } from '../src/lib/types'
+import { cardInfo, dueRules, interest, nextDate, occurrences, ruleTx, savingInfo } from '../src/lib/plans'
+import type { Rec, Rule, Tx } from '../src/lib/types'
 import { accountIdFor, addMonths, daysBetween } from '../src/lib/util'
 
 const R: Rule = { t: 'rule', id: 'q1', updatedAt: 1, type: 'chi', amount: 5e6, accountId: accountIdFor('Tiền mặt'), time: '08:00', freq: 'month', every: 1, start: '2027-01-31', activeFrom: '2027-01-31', auto: true }
@@ -34,4 +34,24 @@ it('sổ tiết kiệm: đáo hạn và lãi', () => {
   const a = { t: 'acc' as const, id: 's', name: 'S', kind: 'saving' as const, initial: 100e6, updatedAt: 1, sav: { rate: 5.2, months: 12, start: '2026-01-15' } }
   expect(savingInfo(buildView([a]), a)).toEqual({ principal: 100e6, end: '2027-01-15', interest: 5_200_000 })
   expect(debts(buildView([a]))).toEqual([])
+})
+it('thẻ tín dụng: số cần trả theo sao kê, đã trả một phần, ngày 31', () => {
+  const card = { t: 'acc' as const, id: 'the', name: 'Thẻ', kind: 'credit' as const, initial: 0, updatedAt: 1, card: { limit: 20e6, statement: 20, due: 5 } }
+  const t = (id: string, type: 'thu' | 'chi', date: string, amount: number): Tx => ({ t: 'tx', id, type, date, time: '08:00', amount, accountId: 'the', updatedAt: 1 })
+  const v = buildView([card, t('1', 'chi', '2026-12-10', 3e6), t('2', 'chi', '2026-12-20', 1e6), t('3', 'chi', '2026-12-22', 5e5), t('4', 'thu', '2026-12-23', 1.5e6)])
+  expect(cardInfo(v, card, '2026-12-24')).toEqual({ statement: '2026-12-20', due: '2027-01-05', owed: 3e6, toPay: 2.5e6, left: 17e6 })
+  expect(cardInfo(v, card, '2026-12-19')).toMatchObject({ statement: '2026-11-20', due: '2026-12-05' })
+  expect(cardInfo(v, { ...card, card: { limit: 0, statement: 31, due: 15 } }, '2027-03-01')).toMatchObject({ statement: '2027-02-28', due: '2027-03-15' })
+})
+it('bảng đối chiếu: đầu kỳ + thu - chi = cuối kỳ, có và không chọn tài khoản', () => {
+  const a = (id: string, initial: number) => ({ t: 'acc' as const, id, name: id, kind: 'cash' as const, initial, updatedAt: 1 })
+  const t = (id: string, type: Tx['type'], date: string, amount: number, accountId: string, toAccountId?: string): Tx => ({ t: 'tx', id, type, date, time: '08:00', amount, accountId, toAccountId, updatedAt: 1 })
+  const v = buildView([a('A', 1000), a('B', 50), t('1', 'thu', '2026-01-05', 500, 'A'), t('2', 'ck', '2026-04-02', 300, 'A', 'B'), t('3', 'chi', '2026-05-01', 200, 'A'), t('4', 'chi', '2026-07-01', 1, 'A')])
+  expect(statement(v, '2026-04-01', '2026-06-30', 'A')).toMatchObject({ opening: 1500, thu: 0, chi: 500, otherChi: 300, closing: 1000 })
+  expect(statement(v, '2026-04-01', '2026-06-30', 'B')).toMatchObject({ opening: 50, thu: 300, chi: 0, closing: 350 })
+  const all = statement(v, '2026-04-01', '2026-06-30')
+  expect(all).toMatchObject({ opening: 1550, thu: 0, chi: 200, closing: 1350 })
+  expect(all.rows).toHaveLength(1)
+  expect(statement(v, '0000-01-01', '9999-12-31', 'A').closing).toBe(v.balances.get('A'))
+  expect(groupBy(v, v.txs, 'quarter').map((g) => [g.name, g.thu, g.chi])).toEqual([['Quý 1/2026', 500, 0], ['Quý 2/2026', 0, 200], ['Quý 3/2026', 0, 1]])
 })

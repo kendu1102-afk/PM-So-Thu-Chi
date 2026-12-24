@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { View } from '../lib/calc'
+import { catName, type View } from '../lib/calc'
 import { remove, save } from '../lib/store'
 import type { Tx } from '../lib/types'
 import { newId, norm, nowTime, today } from '../lib/util'
@@ -14,7 +14,7 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
     const last = localStorage.getItem(LAST) ?? ''
     return { type: 'chi', date: today(), time: nowTime(), amount: 0, accountId: v.acc.has(last) ? last : accounts[0]?.id, ...draft }
   })
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState(''), [keep, setKeep] = useState(false)
   const up = (p: Draft) => { set({ ...t, ...p }); setErr('') }
   const hints = useMemo(() => {
     const pick = (k: 'payee' | 'event') => [...new Map(v.txs.filter((x) => x[k]).map((x) => [norm(x[k]), x[k]!])).values()].slice(0, 200)
@@ -33,9 +33,11 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
       toAccountId: t.type === 'ck' ? t.toAccountId : undefined, categoryId: t.type === 'ck' ? undefined : t.categoryId || undefined,
       payee: t.payee?.trim() || undefined, event: t.event?.trim() || undefined, note: t.note?.trim() || undefined,
     }
-    if (!(await attempt(save(r), old ? 'Đã sửa giao dịch.' : 'Đã ghi giao dịch.'))) return
+    const tpl = keep ? [{ t: 'tpl' as const, id: newId('m'), name: r.note || (r.type === 'ck' ? 'Chuyển khoản' : catName(v, r.categoryId)), type: r.type, amount: r.amount, accountId: r.accountId,
+      toAccountId: r.toAccountId, categoryId: r.categoryId, payee: r.payee, event: r.event, note: r.note }] : []
+    if (!(await attempt(save(r, ...tpl), old ? 'Đã sửa giao dịch.' : 'Đã ghi giao dịch.'))) return
     localStorage.setItem(LAST, r.accountId)
-    if (again) set({ ...t, amount: 0, note: '' })
+    if (again) { set({ ...t, amount: 0, note: '' }); setKeep(false) }
     else onClose()
   }
   const accSelect = (k: 'accountId' | 'toAccountId', label: string) => (
@@ -49,6 +51,8 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
   return (
     <Dialog title={old ? 'Sửa giao dịch' : 'Ghi giao dịch'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(false) }}>
+        {!old && !!v.templates.length && <div className="chips" role="group" aria-label="Điền từ mẫu">{v.templates.map((m) =>
+          <button type="button" key={m.id} onClick={() => up({ type: m.type, amount: m.amount, accountId: v.acc.has(m.accountId) ? m.accountId : t.accountId, toAccountId: m.toAccountId, categoryId: m.categoryId, payee: m.payee, event: m.event, note: m.note })}>{m.name}</button>)}</div>}
         <div className="seg" role="group" aria-label="Loại giao dịch">
           {([['chi', 'Chi tiền'], ['thu', 'Thu tiền'], ['ck', 'Chuyển khoản']] as const).map(([k, n]) =>
             <button type="button" key={k} aria-pressed={t.type === k} onClick={() => up({ type: k, categoryId: t.type === k ? t.categoryId : undefined })}>{n}</button>)}
@@ -70,6 +74,7 @@ export function TxForm({ v, draft, onClose }: { v: View; draft: Draft; onClose: 
         </div>}
         <datalist id="h-payee">{hints.payee.map((x) => <option key={x} value={x} />)}</datalist>
         <datalist id="h-event">{hints.event.map((x) => <option key={x} value={x} />)}</datalist>
+        {!old && <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />Lưu làm mẫu để lần sau điền nhanh</label>}
         {err && <p className="err" role="alert">{err}</p>}
         <footer>
           {old && <button type="button" className="danger" onClick={() => { void attempt(remove(old), 'Đã xoá giao dịch.', () => void attempt(save(old))); onClose() }}>Xoá</button>}

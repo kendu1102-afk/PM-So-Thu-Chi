@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Category } from '../lib/types'
-import type { View } from '../lib/calc'
+import { quarterOf, type View } from '../lib/calc'
 import { iconOf } from '../lib/defaults'
 import { money, norm, shiftMonth, today, viDate } from '../lib/util'
 
@@ -34,12 +34,13 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
 }
 
 export function MoneyInput({ value, onChange, autoFocus, signed, id }: { value: number; onChange: (n: number) => void; autoFocus?: boolean; signed?: boolean; id?: string }) {
-  const neg = signed && value < 0
+  // -0 nghĩa là đã chọn dấu trừ nhưng chưa nhập số
+  const neg = signed && (value < 0 || Object.is(value, -0))
   return (
     <div className="money-in">
       {signed && <button type="button" onClick={() => onChange(-value)} aria-label="Đổi dấu">{neg ? '−' : '+'}</button>}
       <input id={id} inputMode="numeric" autoFocus={autoFocus} placeholder="0" value={value ? money(Math.abs(value)) : ''}
-        onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '').slice(0, 15)); onChange(neg ? -n : n) }} />
+        onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '').slice(0, 15)); onChange(neg || (signed && /[-−]/.test(e.target.value)) ? -n : n) }} />
       <button type="button" onClick={() => onChange(value * 1000)} disabled={!value || Math.abs(value) >= 1e12}>.000</button>
       <span>đ</span>
     </div>
@@ -60,30 +61,34 @@ export function catTree(v: View, type: 'thu' | 'chi'): Category[] {
   return list.filter(root).flatMap((p) => [p, ...list.filter((c) => c.parentId === p.id)])
 }
 
-export interface Period { mode: 'month' | 'year' | 'all' | 'range'; from: string; to: string }
+export interface Period { mode: 'month' | 'quarter' | 'year' | 'all' | 'range'; from: string; to: string }
 export const monthPeriod = (ym = today().slice(0, 7)): Period => {
   const [y, m] = ym.split('-').map(Number)
   return { mode: 'month', from: ym + '-01', to: `${ym}-${new Date(y, m, 0).getDate()}` }
 }
 export const yearPeriod = (y: number): Period => ({ mode: 'year', from: `${y}-01-01`, to: `${y}-12-31` })
+export const quarterPeriod = (ym: string): Period => {
+  const [y, m] = ym.split('-').map(Number), a = m - ((m - 1) % 3), p = (n: number) => String(n).padStart(2, '0')
+  return { mode: 'quarter', from: `${y}-${p(a)}-01`, to: monthPeriod(`${y}-${p(a + 2)}`).to }
+}
 export const periodName = (p: Period) =>
   p.mode === 'all' ? 'Toàn bộ thời gian' : p.mode === 'year' ? 'Năm ' + p.from.slice(0, 4)
-    : p.mode === 'month' ? `Tháng ${p.from.slice(5, 7)}/${p.from.slice(0, 4)}` : `${viDate(p.from)} – ${viDate(p.to)}`
+    : p.mode === 'quarter' ? quarterOf(p.from).name : p.mode === 'month' ? `Tháng ${p.from.slice(5, 7)}/${p.from.slice(0, 4)}` : `${viDate(p.from)} – ${viDate(p.to)}`
 
 export function PeriodPicker({ value: p, onChange }: { value: Period; onChange: (p: Period) => void }) {
-  const step = (by: number) => onChange(p.mode === 'year' ? yearPeriod(+p.from.slice(0, 4) + by) : monthPeriod(shiftMonth(p.from.slice(0, 7), by)))
-  const base = p.mode === 'all' ? today() : p.from
+  const step = (by: number) => onChange(p.mode === 'quarter' ? quarterPeriod(shiftMonth(p.from.slice(0, 7), by * 3)) : p.mode === 'year' ? yearPeriod(+p.from.slice(0, 4) + by) : monthPeriod(shiftMonth(p.from.slice(0, 7), by)))
+  const base = p.from <= today() && today() <= p.to ? today() : p.from
   return (
     <div className="period">
       <select aria-label="Kiểu kỳ" value={p.mode} onChange={(e) => {
         const m = e.target.value as Period['mode']
-        onChange(m === 'month' ? monthPeriod(base.slice(0, 7)) : m === 'year' ? yearPeriod(+base.slice(0, 4))
+        onChange(m === 'month' ? monthPeriod(base.slice(0, 7)) : m === 'quarter' ? quarterPeriod(base.slice(0, 7)) : m === 'year' ? yearPeriod(+base.slice(0, 4))
           : m === 'all' ? { mode: 'all', from: '0000-01-01', to: '9999-12-31' }
             : { mode: 'range', from: p.mode === 'all' ? today().slice(0, 8) + '01' : p.from, to: p.mode === 'all' ? today() : p.to })
       }}>
-        <option value="month">Tháng</option><option value="year">Năm</option><option value="range">Tuỳ chọn</option><option value="all">Tất cả</option>
+        <option value="month">Tháng</option><option value="quarter">Quý</option><option value="year">Năm</option><option value="range">Tuỳ chọn</option><option value="all">Tất cả</option>
       </select>
-      {(p.mode === 'month' || p.mode === 'year') && <>
+      {(p.mode === 'month' || p.mode === 'quarter' || p.mode === 'year') && <>
         <button className="icon" onClick={() => step(-1)} aria-label="Kỳ trước">‹</button>
         <strong>{periodName(p)}</strong>
         <button className="icon" onClick={() => step(1)} aria-label="Kỳ sau">›</button>

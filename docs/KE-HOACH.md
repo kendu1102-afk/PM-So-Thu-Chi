@@ -10,12 +10,12 @@
 | Báo cáo | Tháng, hạng mục, tài khoản, người nhận, công trình/sự kiện, vay nợ |
 | Đồng bộ | Đăng nhập Google, Firestore, dùng được khi mất mạng |
 | Định kỳ, vay nợ, tiết kiệm | Tự ghi hoặc nhắc khoản lặp lại; hạn trả nợ; sổ tiết kiệm, tất toán, gửi tiếp |
+| Mẫu, thẻ tín dụng, báo cáo in | Điền nhanh từ mẫu; số phải trả theo sao kê; báo cáo quý; in hoặc lưu PDF |
 | An toàn dữ liệu | Xuất Excel, sao lưu và khôi phục |
 
 ## Giai đoạn 2: đề xuất
 
 - Ảnh hoá đơn đính kèm giao dịch
-- Ghi chép mẫu, thẻ tín dụng, báo cáo quý, xuất PDF
 - Dùng chung sổ cho nhiều người trong đội
 - Báo cáo riêng từng công trình để in hoặc giải trình
 
@@ -30,6 +30,7 @@
 - **Khoản định kỳ ghi khi mở app**, không có máy chủ chạy nền. Mã giao dịch tính từ quy tắc và ngày nên nhiều máy không ghi trùng. Khi đã đăng nhập, app chờ đồng bộ xong mới tự ghi.
 - **Sổ tiết kiệm là một tài khoản.** Gửi và tất toán là chuyển khoản nên tổng số dư không đổi; chỉ tiền lãi là thu nhập. Lãi thực nhận do người dùng nhập theo ngân hàng.
 - **Hạn trả nợ đặt theo người**, số còn nợ luôn tính từ giao dịch. Mỗi người có một hạn cho mỗi chiều nợ.
+- **PDF tạo bằng chức năng in của trình duyệt** nên đúng dấu tiếng Việt mà không cần thư viện. Bản in tính mọi giao dịch làm đổi số dư, để đầu kỳ + thu − chi luôn bằng cuối kỳ; phần chuyển khoản và điều chỉnh ghi riêng.
 
 ## Cấu trúc file MISA (đọc từ file xuất thật)
 

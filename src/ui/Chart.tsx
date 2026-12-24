@@ -8,7 +8,7 @@ const bar = (x: number, w: number, y: number, base: number) => {
   return h <= 0 ? '' : `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z`
 }
 
-/** Cột ghép thu – chi theo tháng. */
+/** Cột ghép thu – chi theo tháng hoặc quý. */
 export function ThuChiChart({ data }: { data: Group[] }) {
   const [hi, setHi] = useState<number | null>(null)
   const W = 640, H = 220, L = 52, B = 24, T = 10
@@ -21,7 +21,7 @@ export function ThuChiChart({ data }: { data: Group[] }) {
     <figure className="chart">
       <figcaption className="legend"><span><i className="k-thu" />Thu</span><span><i className="k-chi" />Chi</span></figcaption>
       <div className="plot" onPointerLeave={() => setHi(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Biểu đồ thu chi theo tháng, số liệu ở bảng bên dưới">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Biểu đồ thu chi theo thời gian, số liệu ở bảng bên dưới">
           {[0, 0.5, 1].map((k) => <g key={k}>
             <line x1={L} x2={W} y1={y(max * k)} y2={y(max * k)} className="grid" />
             <text x={L - 6} y={y(max * k) + 4} textAnchor="end">{shortMoney(max * k)}</text>
@@ -32,13 +32,13 @@ export function ThuChiChart({ data }: { data: Group[] }) {
               {hi === i && <rect x={c - step / 2} y={T} width={step} height={H - T - B} className="hover" />}
               <path d={bar(c - bw - 1, bw, y(d.thu), y(0))} className="k-thu" />
               <path d={bar(c + 1, bw, y(d.chi), y(0))} className="k-chi" />
-              {i % every === 0 && <text x={c} y={H - 7} textAnchor="middle">{data.length > 12 ? d.name.slice(0, 3) + d.name.slice(5) : d.name.slice(0, 2)}</text>}
+              {i % every === 0 && <text x={c} y={H - 7} textAnchor="middle">{d.key.includes('Q') ? 'Q' + d.name.slice(4, 6) + d.name.slice(-2) : data.length > 12 ? d.name.slice(0, 3) + d.name.slice(5) : d.name.slice(0, 2)}</text>}
               <rect x={c - step / 2} y={0} width={step} height={H} fill="transparent" onPointerEnter={() => setHi(i)} onPointerDown={() => setHi(i)} />
             </g>
           })}
         </svg>
         {h && <div className="tip" style={{ left: `clamp(0px, calc(${((L + step * (hi! + 0.5)) / W) * 100}% - 80px), calc(100% - 170px))` }}>
-          <b>Tháng {h.name}</b><span><i className="k-thu" />Thu <em>{money(h.thu)}</em></span><span><i className="k-chi" />Chi <em>{money(h.chi)}</em></span>
+          <b>{h.key.includes('Q') ? h.name : 'Tháng ' + h.name}</b><span><i className="k-thu" />Thu <em>{money(h.thu)}</em></span><span><i className="k-chi" />Chi <em>{money(h.chi)}</em></span>
           <span>Chênh lệch <em>{money(h.thu - h.chi)}</em></span></div>}
       </div>
     </figure>

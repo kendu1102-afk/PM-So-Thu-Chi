@@ -33,7 +33,7 @@ export function Settings({ v }: P) {
     if (!f) return
     try {
       const d = JSON.parse(await f.text())
-      const ok = (r: Rec) => r && typeof r.id === 'string' && typeof r.updatedAt === 'number' && ['acc', 'cat', 'tx', 'bud', 'rule', 'due'].includes(r.t)
+      const ok = (r: Rec) => r && typeof r.id === 'string' && typeof r.updatedAt === 'number' && ['acc', 'cat', 'tx', 'bud', 'rule', 'due', 'tpl'].includes(r.t)
       if (d.app !== 'so-thu-chi' || !Array.isArray(d.records) || !d.records.every(ok)) throw new Error('không phải file sao lưu của app này')
       await attempt(merge(d.records, false).then((n) => toast(`Đã khôi phục ${money(n)} mục.`)))
     } catch (e) { toast('Không đọc được file: ' + (e as Error).message, { bad: true }) }

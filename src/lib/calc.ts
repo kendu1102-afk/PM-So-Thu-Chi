@@ -1,4 +1,4 @@
-import type { Account, Budget, Category, Due, Rec, Rule, Tx } from './types'
+import type { Account, Budget, Category, Due, Rec, Rule, Template, Tx } from './types'
 import { norm } from './util'
 
 export interface View {
@@ -7,6 +7,7 @@ export interface View {
   txs: Tx[] // mới nhất trước
   budgets: Budget[]
   rules: Rule[]
+  templates: Template[]
   dues: Map<string, Due>
   acc: Map<string, Account>
   cat: Map<string, Category>
@@ -22,7 +23,7 @@ export function delta(tx: Tx, accountId: string): number {
 }
 
 export function buildView(recs: Iterable<Rec>): View {
-  const v: View = { accounts: [], categories: [], txs: [], budgets: [], rules: [], dues: new Map(), acc: new Map(), cat: new Map(), balances: new Map() }
+  const v: View = { accounts: [], categories: [], txs: [], budgets: [], rules: [], templates: [], dues: new Map(), acc: new Map(), cat: new Map(), balances: new Map() }
   for (const r of recs) {
     if (r.deleted) continue
     if (r.t === 'acc') { v.accounts.push(r); v.acc.set(r.id, r) }
@@ -30,11 +31,13 @@ export function buildView(recs: Iterable<Rec>): View {
     else if (r.t === 'tx') v.txs.push(r)
     else if (r.t === 'bud') v.budgets.push(r)
     else if (r.t === 'rule') v.rules.push(r)
+    else if (r.t === 'tpl') v.templates.push(r)
     else if (r.t === 'due') v.dues.set(r.id, r)
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'vi')
   v.accounts.sort(byName)
   v.categories.sort(byName)
+  v.templates.sort(byName)
   v.txs.sort((a, b) => { const x = stamp(a), y = stamp(b); return x < y ? 1 : x > y ? -1 : a.id < b.id ? 1 : -1 })
   for (const a of v.accounts) v.balances.set(a.id, a.initial)
   const add = (id: string | undefined, n: number) => { if (id && v.balances.has(id)) v.balances.set(id, v.balances.get(id)! + n) }
@@ -65,8 +68,36 @@ export function catName(v: View, id?: string): string {
   return p ? `${p.name} › ${c.name}` : c.name
 }
 
+export function quarterOf(date: string) {
+  const q = Math.ceil(+date.slice(5, 7) / 3), y = date.slice(0, 4)
+  return { key: `${y}-Q${q}`, name: `Quý ${q}/${y}` }
+}
+
+/**
+ * Bảng đối chiếu dòng tiền: đầu kỳ + thu - chi = cuối kỳ, tính trên mọi giao dịch làm đổi số dư,
+ * kể cả chuyển khoản và điều chỉnh. Không chọn tài khoản thì chuyển khoản nội bộ tự triệt tiêu nên bỏ ra.
+ */
+export function statement(v: View, from: string, to: string, accountId?: string) {
+  const ids = accountId ? [accountId] : v.accounts.map((a) => a.id)
+  const flow = (t: Tx) => ids.reduce((n, id) => n + delta(t, id), 0)
+  let opening = ids.reduce((n, id) => n + (v.acc.get(id)?.initial ?? 0), 0)
+  let thu = 0, chi = 0, otherThu = 0, otherChi = 0
+  const rows: { tx: Tx; thu: number; chi: number }[] = []
+  for (const tx of [...v.txs].reverse()) {
+    if (tx.date > to) continue
+    const d = flow(tx)
+    if (tx.date < from) { opening += d; continue }
+    if (accountId ? tx.accountId !== accountId && tx.toAccountId !== accountId : tx.type === 'ck' && !d) continue
+    const r = { tx, thu: d > 0 ? d : 0, chi: d < 0 ? -d : 0 }
+    thu += r.thu; chi += r.chi
+    if (!counted(v, tx)) { otherThu += r.thu; otherChi += r.chi }
+    rows.push(r)
+  }
+  return { rows, opening, thu, chi, otherThu, otherChi, closing: opening + thu - chi }
+}
+
 export interface Group { key: string; name: string; thu: number; chi: number; n: number; children?: Group[] }
-export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event' | 'month'): Group[] {
+export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event' | 'month' | 'quarter'): Group[] {
   const m = new Map<string, Group & { sub: Map<string, Group> }>()
   for (const t of txs) {
     if (!counted(v, t)) continue
@@ -78,6 +109,7 @@ export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event
       if (p) sub = c
     } else if (by === 'acc') { key = t.accountId; name = v.acc.get(key)?.name ?? '?' }
     else if (by === 'month') { key = t.date.slice(0, 7); name = key.slice(5) + '/' + key.slice(0, 4) }
+    else if (by === 'quarter') { const q = quarterOf(t.date); key = q.key; name = q.name }
     else { const s = t[by]; if (!s) continue; key = norm(s); name = s }
     let g = m.get(key)
     if (!g) m.set(key, (g = { key, name, thu: 0, chi: 0, n: 0, sub: new Map() }))
@@ -90,7 +122,7 @@ export function groupBy(v: View, txs: Tx[], by: 'cat' | 'acc' | 'payee' | 'event
   }
   const size = (a: Group, b: Group) => b.thu + b.chi - (a.thu + a.chi)
   const out = [...m.values()].map(({ sub, ...g }): Group => ({ ...g, children: [...sub.values()].sort(size) }))
-  return by === 'month' ? out.sort((a, b) => (a.key < b.key ? -1 : 1)) : out.sort(size)
+  return by === 'month' || by === 'quarter' ? out.sort((a, b) => (a.key < b.key ? -1 : 1)) : out.sort(size)
 }
 
 export interface Debt { key: string; name: string; payee?: string; lent: number; borrowed: number; txs: Tx[] }

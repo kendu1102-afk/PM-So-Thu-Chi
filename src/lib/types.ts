@@ -13,6 +13,8 @@ export interface Account extends Base {
   archived?: boolean
   /** Chỉ có ở sổ tiết kiệm (kind = 'saving'); tiền gốc chính là số dư tài khoản. */
   sav?: { rate: number; months: number; start: string }
+  /** Thẻ tín dụng: hạn mức, ngày sao kê và ngày đến hạn trả hằng tháng. */
+  card?: { limit: number; statement: number; due: number }
 }
 export interface Category extends Base {
   t: 'cat'
@@ -71,4 +73,17 @@ export interface Due extends Base {
   payee: string
   date: string
 }
-export type Rec = Account | Category | Tx | Budget | Rule | Due
+/** Mẫu ghi chép: điền sẵn một giao dịch hay lặp lại nhưng không theo lịch. */
+export interface Template extends Base {
+  t: 'tpl'
+  name: string
+  type: Tx['type']
+  amount: number
+  accountId: string
+  toAccountId?: string
+  categoryId?: string
+  payee?: string
+  event?: string
+  note?: string
+}
+export type Rec = Account | Category | Tx | Budget | Rule | Due | Template

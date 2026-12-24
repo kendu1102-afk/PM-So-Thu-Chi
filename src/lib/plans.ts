@@ -1,6 +1,6 @@
-import type { View } from './calc'
+import { delta, type View } from './calc'
 import type { Account, Rule, Tx } from './types'
-import { addDays, addMonths, daysBetween, hashId, norm } from './util'
+import { addDays, addMonths, daysBetween, hashId, norm, shiftMonth } from './util'
 
 /** Các ngày đến kỳ của một quy tắc, tính tới hết ngày `to`. */
 export function occurrences(r: Pick<Rule, 'freq' | 'every' | 'start' | 'end' | 'activeFrom'>, to: string): string[] {
@@ -45,4 +45,24 @@ export const interest = (principal: number, rate: number, from: string, to: stri
 export function savingInfo(v: View, a: Account) {
   const s = a.sav!, principal = v.balances.get(a.id) ?? 0, end = addMonths(s.start, s.months)
   return { principal, end, interest: interest(principal, s.rate, s.start, end) }
+}
+
+/** Ngày `day` của tháng, tháng ngắn thì lấy ngày cuối tháng. */
+const dayIn = (ym: string, day: number) => addMonths('2000-01-' + String(day).padStart(2, '0'), (+ym.slice(0, 4) - 2000) * 12 + +ym.slice(5) - 1)
+/** Kỳ sao kê gần nhất của thẻ: số phải trả = dư nợ cuối ngày sao kê trừ các khoản đã trả sau đó. */
+export function cardInfo(v: View, a: Account, today: string) {
+  const c = a.card!, ym = today.slice(0, 7)
+  let statement = dayIn(ym, c.statement)
+  if (statement > today) statement = dayIn(shiftMonth(ym, -1), c.statement)
+  const sm = statement.slice(0, 7)
+  const due = c.due > c.statement ? dayIn(sm, c.due) : dayIn(shiftMonth(sm, 1), c.due)
+  let after = 0, paid = 0
+  for (const t of v.txs) {
+    if (t.date <= statement) continue
+    const d = delta(t, a.id)
+    after += d
+    if (d > 0) paid += d
+  }
+  const balance = v.balances.get(a.id) ?? 0
+  return { statement, due, owed: Math.max(0, -balance), toPay: Math.max(0, -(balance - after) - paid), left: c.limit + balance }
 }
