@@ -265,7 +265,7 @@ export const payCard = (v: View, a: Account): Draft => {
   return { type: 'ck', accountId: v.accounts.find((x) => !x.archived && (x.kind === 'bank' || x.kind === 'cash'))?.id, toAccountId: a.id, amount: i.toPay || i.owed, note: 'Trả thẻ ' + a.name }
 }
 export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
-  const [e, setE] = useState<Partial<Account> | null>(null), [adj, setAdj] = useState<Account | null>(null), [menu, setMenu] = useState<Account | null>(null)
+  const [e, setE] = useState<Partial<Account> | null>(null), [adj, setAdj] = useState<Account | null>(null), [menu, setMenu] = useState<Account | null>(null), [choose, setChoose] = useState(false)
   const n = useMemo(() => { const m = new Map<string, number>(); for (const t of v.txs) for (const a of [t.accountId, t.toAccountId]) if (a) m.set(a, (m.get(a) ?? 0) + 1); return m }, [v])
   const tabs = <nav className="utabs" aria-label="Loại tài khoản"><a href="#taikhoan" aria-current={saving ? undefined : 'page'}>Tài khoản</a><a href="#tietkiem" aria-current={saving ? 'page' : undefined}>Sổ tiết kiệm</a></nav>
   const row = (a: Account) => (
@@ -279,6 +279,7 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
   const dialogs = <>
       {menu && <Dialog title={menu.name} cls="menu" onClose={() => setMenu(null)}><small>{KINDS[menu.kind][0]} · {n.get(menu.id) ?? 0} giao dịch</small>
         {act('Xem giao dịch', () => go('so/' + menu.id))}{!menu.archived && act('Chuyển khoản', () => edit({ type: 'ck', accountId: menu.id }))}{act('Điều chỉnh số dư', () => setAdj(menu))}{act('Sửa', () => setE(menu))}</Dialog>}
+      {choose && <InUse v={v} onClose={() => setChoose(false)} />}
       {e && <AccForm v={v} a={e} count={n.get(e.id ?? '') ?? 0} onClose={() => setE(null)} />}
       {adj && <Adjust v={v} a={adj} onClose={() => setAdj(null)} />}
   </>
@@ -286,11 +287,31 @@ export function Accounts({ v, go, edit, saving }: P & { saving?: boolean }) {
   return (
     <>{tabs}
       <div className="head"><h2>Tổng tiền: <span className={f.all < 0 ? 'neg' : ''}>{money(f.all)} đ</span></h2><button className="primary" onClick={() => setE({ kind: 'cash', initial: 0 })}>Thêm tài khoản</button></div>
+      {mine.length > 1 && <button className="block out" onClick={() => setChoose(true)}>Chọn tài khoản đang dùng</button>}
       <section className="card"><h3 className="sec">Đang sử dụng ({money(f.spend)} đ)</h3>{open.map(row)}{!open.length && <Empty><p>Chưa có tài khoản nào.</p></Empty>}</section>
       {!!shut.length && <section className="card"><h3 className="sec">Ngừng sử dụng ({money(f.all - f.spend - f.saving)} đ)</h3>{shut.map(row)}</section>}
       {dialogs}
     </>
   )
+}
+/** Tích một lượt những tài khoản còn dùng; bỏ tích là ngừng sử dụng. Tổng ở dưới để so với "Tài khoản chi tiêu" bên MISA. */
+function InUse({ v, onClose }: { v: View; onClose: () => void }) {
+  const list = v.accounts.filter((a) => !a.sav)
+  const [on, setOn] = useState(() => new Set(list.filter((a) => !a.archived).map((a) => a.id))), [q, setQ] = useState('')
+  const picked = list.filter((a) => on.has(a.id)), sum = picked.reduce((n, a) => n + v.balances.get(a.id)!, 0)
+  const flip = (id: string) => { const n = new Set(on); if (!n.delete(id)) n.add(id); setOn(n) }
+  const submit = async () => {
+    const changed = list.filter((a) => on.has(a.id) === !!a.archived).map((a) => ({ ...a, archived: on.has(a.id) ? undefined : true }))
+    if (!changed.length || await attempt(save(...changed), `Đã cập nhật ${changed.length} tài khoản.`)) onClose()
+  }
+  return <Dialog title="Tài khoản đang dùng" onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <input type="search" aria-label="Tìm tài khoản" placeholder="Tìm tài khoản" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="row"><button type="button" onClick={() => setOn(new Set(list.map((a) => a.id)))}>Chọn hết</button><button type="button" onClick={() => setOn(new Set())}>Bỏ hết</button></div>
+    <div className="inuse">{list.filter((a) => norm(a.name).includes(norm(q))).map((a) => <label className="check" key={a.id}><input type="checkbox" checked={on.has(a.id)} onChange={() => flip(a.id)} />
+      <span className="grow">{a.name}</span><b className={v.balances.get(a.id)! < 0 ? 'neg' : ''}>{money(v.balances.get(a.id)!)}</b></label>)}</div>
+    <p className="sum-line" aria-live="polite">Đang chọn {picked.length} tài khoản: <b className={sum < 0 ? 'neg' : ''}>{money(sum)} đ</b></p>
+    <footer><button className="primary">Lưu</button></footer>
+  </form></Dialog>
 }
 function AccForm({ v, a, count, onClose }: { v: View; a: Partial<Account>; count: number; onClose: () => void }) {
   const [x, set] = useState(a), [err, setErr] = useState('')
