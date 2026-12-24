@@ -8,31 +8,29 @@ const bar = (x: number, w: number, y: number, base: number) => {
   return h <= 0 ? '' : `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z`
 }
 
-/** Cột ghép thu – chi theo tháng hoặc quý. */
+/** Thu vẽ lên trên, chi vẽ xuống dưới trục 0, theo tháng hoặc quý. */
 export function ThuChiChart({ data }: { data: Group[] }) {
   const [hi, setHi] = useState<number | null>(null)
-  const W = 640, H = 220, L = 52, B = 24, T = 10
-  const max = nice(Math.max(1, ...data.flatMap((d) => [d.thu, d.chi])))
-  const y = (n: number) => T + (H - T - B) * (1 - n / max)
-  const step = (W - L) / Math.max(1, data.length), bw = Math.min(20, Math.max(2, step * 0.32))
+  const W = 640, H = 260, L = 76, B = 26, T = 10
+  const top = Math.max(...data.map((d) => d.thu)), low = Math.max(...data.map((d) => d.chi)), step0 = nice(Math.max(1, top, low) / 3)
+  const up = Math.max(1, Math.ceil(top / step0)), dn = Math.max(1, Math.ceil(low / step0))
+  const y = (n: number) => T + ((H - T - B) * (up * step0 - n)) / ((up + dn) * step0)
+  const step = (W - L) / Math.max(1, data.length), bw = Math.min(26, Math.max(2, step * 0.55))
   const every = Math.ceil(data.length / 12)
   const h = hi === null ? undefined : data[hi]
   return (
     <figure className="chart">
-      <figcaption className="legend"><span><i className="k-thu" />Thu</span><span><i className="k-chi" />Chi</span></figcaption>
       <div className="plot" onPointerLeave={() => setHi(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Biểu đồ thu chi theo thời gian, số liệu ở bảng bên dưới">
-          {[0, 0.5, 1].map((k) => <g key={k}>
-            <line x1={L} x2={W} y1={y(max * k)} y2={y(max * k)} className="grid" />
-            <text x={L - 6} y={y(max * k) + 4} textAnchor="end">{shortMoney(max * k)}</text>
-          </g>)}
+          {Array.from({ length: up + dn + 1 }, (_, k) => (up - k) * step0).map((n) => <g key={n}>
+            <line x1={L} x2={W} y1={y(n)} y2={y(n)} className={n ? 'grid' : 'grid axis'} /><text x={L - 6} y={y(n) + 4} textAnchor="end">{shortMoney(n)}</text></g>)}
           {data.map((d, i) => {
             const c = L + step * (i + 0.5)
             return <g key={d.key}>
               {hi === i && <rect x={c - step / 2} y={T} width={step} height={H - T - B} className="hover" />}
-              <path d={bar(c - bw - 1, bw, y(d.thu), y(0))} className="k-thu" />
-              <path d={bar(c + 1, bw, y(d.chi), y(0))} className="k-chi" />
-              {i % every === 0 && <text x={c} y={H - 7} textAnchor="middle">{d.key.includes('Q') ? 'Q' + d.name.slice(4, 6) + d.name.slice(-2) : data.length > 12 ? d.name.slice(0, 3) + d.name.slice(5) : d.name.slice(0, 2)}</text>}
+              <path d={bar(c - bw / 2, bw, y(d.thu), y(0))} className="k-thu" />
+              <rect x={c - bw / 2} y={y(0)} width={bw} height={y(-d.chi) - y(0)} rx={Math.min(3, bw / 2)} className="k-chi" />
+              {i % every === 0 && <text x={c} y={H - 7} textAnchor="middle">{d.key.includes('Q') ? 'Q' + d.name.slice(4, 6) + d.name.slice(-2) : data.length > 12 ? d.name.slice(0, 3) + d.name.slice(5) : +d.name.slice(0, 2)}</text>}
               <rect x={c - step / 2} y={0} width={step} height={H} fill="transparent" onPointerEnter={() => setHi(i)} onPointerDown={() => setHi(i)} />
             </g>
           })}
@@ -41,8 +39,29 @@ export function ThuChiChart({ data }: { data: Group[] }) {
           <b>{h.key.includes('Q') ? h.name : 'Tháng ' + h.name}</b><span><i className="k-thu" />Thu <em>{money(h.thu)}</em></span><span><i className="k-chi" />Chi <em>{money(h.chi)}</em></span>
           <span>Chênh lệch <em>{money(h.thu - h.chi)}</em></span></div>}
       </div>
+      <figcaption className="legend"><span><i className="k-thu" />Thu</span><span><i className="k-chi" />Chi</span></figcaption>
     </figure>
   )
+}
+
+/** Cột chồng nhỏ cho 5 tháng gần nhất ở trang Báo cáo. */
+export function MiniBars({ data }: { data: Group[] }) {
+  const max = Math.max(1, ...data.map((d) => d.thu + d.chi))
+  return <div className="minibars" role="img" aria-label={data.map((d) => `Tháng ${+d.key.slice(5)}: thu ${money(d.thu)}, chi ${money(d.chi)}`).join('; ')}>{data.map((d) =>
+    <span key={d.key}><span className="bar"><i className="k-thu" style={{ height: `${(d.thu / max) * 100}%` }} /><i className="k-chi" style={{ height: `${(d.chi / max) * 100}%` }} /></span><small>{+d.key.slice(5)}</small></span>)}</div>
+}
+
+const COLORS = ['#f7b53c', '#e5484d', '#33b38c', '#9a7fe8', '#1ba5f2', '#f5793b']
+/** Vành khuyên 5 hạng mục lớn nhất, phần còn lại gộp vào "Còn lại". */
+export function Donut({ data, k }: { data: Group[]; k: 'thu' | 'chi' }) {
+  const all = data.filter((d) => d[k] > 0).sort((a, b) => b[k] - a[k]), sum = all.reduce((n, d) => n + d[k], 0) || 1
+  const list = (all.length > 6 ? [...all.slice(0, 5).map((d) => ({ name: d.name, n: d[k] })), { name: 'Còn lại', n: all.slice(5).reduce((n, d) => n + d[k], 0) }] : all.map((d) => ({ name: d.name, n: d[k] })))
+  const C = 2 * Math.PI * 40
+  let at = 0
+  return <div className="donut"><svg viewBox="0 0 120 120" aria-hidden="true">{list.map((d, i) => { const len = (d.n / sum) * C, o = at; at += len
+    return <circle key={d.name} cx="60" cy="60" r="40" fill="none" stroke={COLORS[i]} strokeWidth="24" strokeDasharray={`${Math.max(0.5, len - (list.length > 1 ? 1 : 0))} ${C}`} strokeDashoffset={-o} transform="rotate(-90 60 60)" />
+  })}</svg>
+    <ul>{list.map((d, i) => <li key={d.name}><i style={{ background: COLORS[i] }} /><span>{d.name}</span><b>{((d.n / sum) * 100).toFixed(1).replace('.', ',')}%</b></li>)}</ul></div>
 }
 
 /** Thanh ngang xếp hạng: tên, số tiền và tỷ lệ ghi trực tiếp nên không cần chú giải. */

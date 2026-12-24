@@ -22,12 +22,12 @@ export function Toasts() {
     </div>)}</div>
 }
 
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, cls, bare }: { title: string; onClose: () => void; children: ReactNode; cls?: string; bare?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal() }, [])
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
-      <header><h2>{title}</h2><button className="icon" onClick={onClose} aria-label="Đóng">✕</button></header>
+    <dialog ref={ref} className={cls} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
+      {!bare && <header><h2>{title}</h2><button className="icon" onClick={onClose} aria-label="Đóng">✕</button></header>}
       {children}
     </dialog>
   )

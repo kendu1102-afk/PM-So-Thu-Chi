@@ -1,6 +1,6 @@
 import { delta, type View } from './calc'
 import type { Account, Rule, Tx } from './types'
-import { addDays, addMonths, daysBetween, hashId, norm, shiftMonth } from './util'
+import { addDays, addMonths, categoryIdFor, daysBetween, hashId, newId, norm, nowTime, shiftMonth, today } from './util'
 
 /** Các ngày đến kỳ của một quy tắc, tính tới hết ngày `to`. */
 export function occurrences(r: Pick<Rule, 'freq' | 'every' | 'start' | 'end' | 'activeFrom'>, to: string): string[] {
@@ -65,4 +65,13 @@ export function cardInfo(v: View, a: Account, today: string) {
   }
   const balance = v.balances.get(a.id) ?? 0
   return { statement, due, owed: Math.max(0, -balance), toPay: Math.max(0, -(balance - after) - paid), left: c.limit + balance }
+}
+
+/** Giao dịch đưa số dư trong sổ về đúng số thực tế; rỗng nếu đã khớp. */
+export function adjustment(v: View, accountId: string, actual: number) {
+  const d = actual - (v.balances.get(accountId) ?? 0)
+  if (!d) return []
+  const type: 'thu' | 'chi' = d > 0 ? 'thu' : 'chi', id = categoryIdFor(type, 'Điều chỉnh số dư')
+  return [...(v.cat.has(id) ? [] : [{ t: 'cat' as const, id, name: 'Điều chỉnh số dư', type, excluded: true }]),
+    { t: 'tx' as const, id: newId('t'), type, date: today(), time: nowTime(), amount: Math.abs(d), accountId, categoryId: id, note: 'Điều chỉnh số dư theo thực tế' }]
 }

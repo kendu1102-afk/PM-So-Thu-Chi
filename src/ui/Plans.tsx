@@ -7,6 +7,7 @@ import { apply, known, remove, save } from '../lib/store'
 import type { Account, Due, Rule, Tx } from '../lib/types'
 import { addDays, addMonths, daysBetween, money, newId, norm, nowTime, today, viDate } from '../lib/util'
 import { attempt, CatSelect, Dialog, Empty, KINDS, MoneyInput } from './common'
+import { Icon } from './Icons'
 import { TxRow, type P } from './Pages'
 
 /** Số ngày báo trước. */
@@ -173,7 +174,8 @@ function DueForm({ v, d, kind, onClose }: { v: View; d: Debt; kind: Kind; onClos
 
 /* ---------- Sổ tiết kiệm ---------- */
 
-export function SavingsPage({ v }: P) {
+export function SavingsPage({ v, onMenu }: { v: View; onMenu: (a: Account) => void }) {
+  const dots = (a: Account) => <button className="icon plain" onClick={() => onMenu(a)} aria-label={'Tuỳ chọn cho ' + a.name}><Icon n="dots" /></button>
   const [form, setForm] = useState(false), [end, setEnd] = useState<Account | null>(null)
   const all = v.accounts.filter((a) => a.kind === 'saving' && a.sav)
   const open = all.filter((a) => !a.archived).map((a) => ({ a, i: savingInfo(v, a) })).sort((x, y) => x.i.end.localeCompare(y.i.end))
@@ -186,8 +188,8 @@ export function SavingsPage({ v }: P) {
         {open.map(({ a, i }) => <div className="plan" key={a.id}><span className="body"><b>{a.name}</b>
           <small>{String(a.sav!.rate).replace('.', ',')}%/năm · {a.sav!.months} tháng · gửi {viDate(a.sav!.start)}</small>
           <small className={i.end <= today() ? 'neg' : ''}>Đáo hạn {viDate(i.end)} ({when(i.end)}) · lãi dự kiến {money(i.interest)} đ</small></span>
-          <strong>{money(i.principal)}</strong><Calendar title={`Đáo hạn sổ tiết kiệm ${a.name}`} date={i.end} /><button className={i.end <= today() ? 'primary' : ''} onClick={() => setEnd(a)}>Tất toán / Gửi tiếp</button></div>)}</section>
-      {!!shut.length && <section className="card"><h2>Đã tất toán</h2>{shut.map((a) => <div className="plan" key={a.id}><span className="body"><b>{a.name}</b><small>Gửi {viDate(a.sav!.start)}</small></span></div>)}</section>}
+          <strong>{money(i.principal)}</strong><Calendar title={`Đáo hạn sổ tiết kiệm ${a.name}`} date={i.end} /><button className={i.end <= today() ? 'primary' : ''} onClick={() => setEnd(a)}>Tất toán / Gửi tiếp</button>{dots(a)}</div>)}</section>
+      {!!shut.length && <section className="card"><h2>Đã tất toán</h2>{shut.map((a) => <div className="plan" key={a.id}><span className="body"><b>{a.name}</b><small>Gửi {viDate(a.sav!.start)}</small></span><strong>{money(v.balances.get(a.id)!)}</strong>{dots(a)}</div>)}</section>}
       {form && <SavingForm v={v} onClose={() => setForm(false)} />}{end && <SavingEnd v={v} a={end} onClose={() => setEnd(null)} />}
     </>
   )
@@ -265,13 +267,17 @@ export function TemplatesPage({ v, edit }: P) {
 
 /* ---------- Nhắc ở trang Tổng quan ---------- */
 
-export function Alerts({ v, go }: P) {
+/** Các khoản đến hạn trong vài ngày tới: nợ, sổ tiết kiệm, thẻ tín dụng. */
+export function useSoon(v: View) {
   const limit = addDays(today(), SOON)
-  const list = useMemo(() => [
+  return useMemo(() => [
     ...debts(v).flatMap((d) => SIDES.filter(([k]) => d[k] > 0).map(([k, , , , pre]) => ({ at: v.dues.get(dueId(k, d.name))?.date ?? '9', text: pre + d.name, n: d[k], page: 'vayno', icon: '🤝' }))),
     ...v.accounts.filter((a) => a.sav && !a.archived).map((a) => { const i = savingInfo(v, a); return { at: i.end, text: 'Đáo hạn ' + a.name, n: i.principal, page: 'tietkiem', icon: KINDS.saving[1] } }),
     ...v.accounts.filter((a) => a.card && !a.archived).map((a) => { const i = cardInfo(v, a, today()); return { at: i.toPay > 0 ? i.due : '9', text: 'Trả thẻ ' + a.name, n: i.toPay, page: 'taikhoan', icon: KINDS.credit[1] } }),
   ].filter((x) => x.at <= limit).sort((a, b) => a.at.localeCompare(b.at)), [v, limit])
+}
+export function Alerts({ v, go }: P) {
+  const list = useSoon(v)
   return <>
     {!!list.length && <section className="card"><h2>Sắp đến hạn</h2>{list.map((x) => <button className="tx" key={x.page + x.text} onClick={() => go(x.page)}><span className="ic">{x.icon}</span>
       <span className="body"><b>{x.text}</b><small className={x.at <= today() ? 'neg' : ''}>{viDate(x.at)} · {when(x.at)}</small></span><span className="amt">{money(x.n)}</span></button>)}</section>}
